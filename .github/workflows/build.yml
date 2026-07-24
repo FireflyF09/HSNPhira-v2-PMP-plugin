@@ -24,6 +24,7 @@ jobs:
 
       - name: Setup symlinks for dependencies
         run: |
+          rm -rf phira-plugin-sdk wit
           ln -s $PWD/phira-mp-plus/phira-plugin-sdk $PWD/phira-plugin-sdk
           ln -s $PWD/phira-mp-plus/wit $PWD/wit
 
