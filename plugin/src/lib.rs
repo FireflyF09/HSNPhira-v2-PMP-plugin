@@ -37,9 +37,9 @@ impl Guest for HSNPhiraPlugin {
         ] {
             register_route(path);
         }
-        // Register SSE stream for /newapi/rooms/listen.
+        // Register SSE stream for /api/rooms/listen.
         let _ = host_api("sse.register_stream", &[json!({
-            "path": "/newapi/rooms/listen",
+            "path": "/api/rooms/listen",
             "plugin": "hsnphira-v2-pmp-plugin",
             "event_types": ["RoomCreate", "RoomJoin", "RoomLeave",
                 "RoomModify", "GameEnd", "RoundComplete"],
