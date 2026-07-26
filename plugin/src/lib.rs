@@ -38,11 +38,12 @@ impl Guest for HSNPhiraPlugin {
             register_route(path);
         }
         // Register SSE stream for /api/rooms/listen.
+        // event_types use server-side RoomEvent::event_type() names.
         let _ = host_api("sse.register_stream", &[json!({
             "path": "/api/rooms/listen",
             "plugin": "hsnphira-v2-pmp-plugin",
-            "event_types": ["RoomCreate", "RoomJoin", "RoomLeave",
-                "RoomModify", "GameEnd", "RoundComplete"],
+            "event_types": ["create_room", "update_room", "join_room",
+                "leave_room", "new_round"],
         })]);
         Ok(())
     }
@@ -111,28 +112,24 @@ impl Guest for HSNPhiraPlugin {
                     .and_then(|s| serde_json::from_str(s).ok())
                     .unwrap_or(json!({}));
                 let (hsn_type, hsn_data): (&str, Value) = match raw_type.as_str() {
-                    "RoomCreate" => ("create_room", json!({
-                        "room": raw_data.get("room_id"),
-                        "data": raw_data,
+                    "create_room" => ("create_room", json!({
+                        "room": raw_data.get("room"),
+                        "data": raw_data.get("data"),
                     })),
-                    "RoomJoin" | "RoomEnter" => ("join_room", json!({
-                        "room": raw_data.get("room_id"),
-                        "user": raw_data.get("user_id"),
+                    "join_room" => ("join_room", json!({
+                        "room": raw_data.get("room"),
+                        "user": raw_data.get("user"),
                     })),
-                    "RoomLeave" => ("leave_room", json!({
-                        "room": raw_data.get("room_id"),
-                        "user": raw_data.get("user_id"),
+                    "leave_room" => ("leave_room", json!({
+                        "room": raw_data.get("room"),
+                        "user": raw_data.get("user"),
                     })),
-                    "RoomModify" => ("update_room", json!({
-                        "room": raw_data.get("room_id"),
-                        "data": raw_data,
+                    "update_room" => ("update_room", json!({
+                        "room": raw_data.get("room"),
+                        "data": raw_data.get("data"),
                     })),
-                    "GameEnd" => ("player_score", json!({
-                        "room": raw_data.get("room_id"),
-                        "record": raw_data.get("game_result"),
-                    })),
-                    "RoundComplete" => ("start_round", json!({
-                        "room": raw_data.get("room_id"),
+                    "new_round" => ("start_round", json!({
+                        "room": raw_data.get("room"),
                     })),
                     _ => ("", json!(null)),
                 };
