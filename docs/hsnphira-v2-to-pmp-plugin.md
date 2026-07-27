@@ -81,7 +81,21 @@ data: {"type": "RoundComplete", "room_id": "test_room"}
 | 字段名 | `room_id`, `user_id` | 完全相同 |
 | `type` 字段 | 包含在 data 中 | 完全相同 |
 
-### 4. 鉴权变化
+### 4. 访客统计（visited count）
+
+HSNPhira V2 在 SQLite 中维护独立访客计数。PMP 由 `mp_users` 表统一管理（每次用户连接自动记录），通过 `SELECT COUNT(*) FROM mp_users` 查询累计独立访客数。
+
+**数据迁移（从 SQLite 到 PostgreSQL）：**
+
+```bash
+sqlite3 phira_stats.db "SELECT COUNT(DISTINCT user_id) FROM user_playtime;" > visited_count.txt
+# PMP 的 mp_users 表会自动累积，无需手动导入旧数据
+# 首次部署后 visited count 从 0 开始，随用户连接自动增长
+```
+
+访问端点 `/api/auth/visited/count` 返回 JSON：`{"visited_count": 1234}`。
+
+### 5. 鉴权变化
 
 HSNPhira V2 使用独立的 API token 鉴权。PMP 插件使用 PMP 的 Shared Key 鉴权机制：
 
