@@ -1,0 +1,2 @@
+cargo:rerun-if-changed=build.rs
+cargo:rustc-env=DEBUG_OUTPUT_DIR=/root/PMP/HSNPhira-v2-PMP-plugin/plugin/target/release/build/wit-bindgen-rust-macro-d4cef7ecc132924e/out
