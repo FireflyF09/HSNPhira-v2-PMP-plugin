@@ -50,60 +50,36 @@ systemctl restart phira-mp-plus
 | 房间事件流 | `/newapi/rooms/listen` | `/api/rooms/listen` | **路径变化** |
 | 游玩排行 | `/rankapi/playtime_leaderboard` | `/rankapi/playtime_leaderboard` | 无变化 |
 
-### 3. SSE 事件格式变化
+### 3. SSE 事件格式（无变化）
 
-#### 之前（HSNPhira V2 Python 后端）
+SSE 事件格式与 HSNPhira V2 Python 后端完全一致，前端无需修改。
 
 ```json
-// 事件类型名使用 PascalCase
 event: RoomCreate
-data: {"room": "test_room", "data": {...}}
+data: {"type": "RoomCreate", "room_id": "test_room", "data": {...}}
 
 event: RoomJoin
-data: {"room": "test_room", "user": 16}
+data: {"type": "RoomJoin", "room_id": "test_room", "user_id": 16}
 
 event: RoomLeave
-data: {"room": "test_room", "user": 16}
+data: {"type": "RoomLeave", "room_id": "test_room", "user_id": 16}
 
 event: RoomModify
-data: {"room": "test_room", "data": {...}}
+data: {"type": "RoomModify", "room_id": "test_room", "data": {...}}
 
 event: RoundComplete
-data: {"room": "test_room"}
+data: {"type": "RoundComplete", "room_id": "test_room"}
 ```
 
-#### 之后（PMP 插件）
+#### 仅有的变化：SSE 端点路径
 
-```json
-// 事件类型名使用 snake_case，type 字段仅出现在 event: 行
-event: create_room
-data: {"room": "test_room", "data": {...}}
-
-event: join_room
-data: {"room": "test_room", "user": 16}
-
-event: leave_room
-data: {"room": "test_room", "user": 16}
-
-event: update_room
-data: {"room": "test_room", "data": {...}}
-
-event: start_round
-data: {"room": "test_room"}
-```
-
-#### 变化对照表
-
-| 旧字段/类型 | 新字段/类型 | 说明 |
-|-----------|-----------|------|
-| `RoomCreate` | `create_room` | 事件名改为 snake_case |
-| `RoomJoin` | `join_room` | — |
-| `RoomLeave` | `leave_room` | — |
-| `RoomModify` | `update_room` | — |
-| `RoundComplete` | `start_round` | 更准确的语义 |
-| `room_id`（data 内） | `room` | 字段名简化 |
-| `user_id`（data 内） | `user` | 字段名简化 |
-| data 包含 `type` | 无 `type` | `type` 仅存在于 SSE `event:` 行 |
+| 项目 | HSNPhira V2 | PMP 插件 |
+|------|------------|----------|
+| SSE 端点 | `/newapi/rooms/listen` | `/api/rooms/listen` |
+| 事件体格式 | 同上 | 完全相同 |
+| 事件名 | `RoomCreate` / `RoomJoin` / `RoomLeave` / `RoomModify` / `RoundComplete` | 完全相同 |
+| 字段名 | `room_id`, `user_id` | 完全相同 |
+| `type` 字段 | 包含在 data 中 | 完全相同 |
 
 ### 4. 鉴权变化
 
@@ -126,27 +102,17 @@ export HSN_SECRET_KEY="your-secret-key"
 
 ### 5. 前端适配
 
-如果您的前端直接消费 SSE 事件流，需要更新以下内容：
+**仅需更新 SSE 端点 URL：**
 
-**SSE 端点 URL：**
 ```javascript
-// 之前
+// 之前（HSNPhira V2 Python 后端）
 const source = new EventSource("/newapi/rooms/listen");
 
-// 之后
+// 之后（PMP 插件）
 const source = new EventSource("/api/rooms/listen");
 ```
 
-**事件类型处理：**
-```javascript
-// 之前
-source.addEventListener("RoomCreate", (e) => { ... });
-source.addEventListener("RoomJoin", (e) => { ... });
-
-// 之后
-source.addEventListener("create_room", (e) => { ... });
-source.addEventListener("join_room", (e) => { ... });
-```
+事件类型和 data 格式完全不变，无需修改事件处理代码。
 
 ## 构建指引
 
