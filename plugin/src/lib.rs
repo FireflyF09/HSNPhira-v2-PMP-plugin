@@ -111,25 +111,28 @@ impl Guest for HSNPhiraPlugin {
                     .and_then(|v| v.as_str())
                     .and_then(|s| serde_json::from_str(s).ok())
                     .unwrap_or(json!({}));
+                // Match server-side event type names (snake_case),
+                // but output original HSNPhira V2 format (PascalCase type,
+                // room_id/user_id fields, type included in data payload).
                 let (hsn_type, hsn_data): (&str, Value) = match raw_type.as_str() {
-                    "create_room" => ("create_room", json!({
-                        "room": raw_data.get("room"),
+                    "create_room" => ("RoomCreate", json!({
+                        "room_id": raw_data.get("room"),
                         "data": raw_data.get("data"),
                     })),
-                    "join_room" => ("join_room", json!({
-                        "room": raw_data.get("room"),
-                        "user": raw_data.get("user"),
+                    "join_room" => ("RoomJoin", json!({
+                        "room_id": raw_data.get("room"),
+                        "user_id": raw_data.get("user"),
                     })),
-                    "leave_room" => ("leave_room", json!({
-                        "room": raw_data.get("room"),
-                        "user": raw_data.get("user"),
+                    "leave_room" => ("RoomLeave", json!({
+                        "room_id": raw_data.get("room"),
+                        "user_id": raw_data.get("user"),
                     })),
-                    "update_room" => ("update_room", json!({
-                        "room": raw_data.get("room"),
+                    "update_room" => ("RoomModify", json!({
+                        "room_id": raw_data.get("room"),
                         "data": raw_data.get("data"),
                     })),
-                    "new_round" => ("start_round", json!({
-                        "room": raw_data.get("room"),
+                    "new_round" => ("RoundComplete", json!({
+                        "room_id": raw_data.get("room"),
                     })),
                     _ => ("", json!(null)),
                 };
