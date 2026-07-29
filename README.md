@@ -141,9 +141,9 @@ curl http://localhost:12347/api/rooms/info    # HTTP 验证
 
 | 路由 | 方法 | 用途 |
 |------|------|------|
-| `/api/auth/visited/count` | GET | 访问过的用户数量（兼容旧版，同 `visitor/count`） |
-| `/api/auth/visitor/count` | GET | 唯一访客数量（`unique_visitor_count`） |
-| `/api/auth/visit/total` | GET | 累计访问人次（`total_visit_count`，含同一用户多次登录） |
+| `/api/auth/visitor/count` | GET | 唯一访客数量（人数，`COUNT(*) FROM mp_users`） |
+| `/api/auth/visited/count` | GET | 总访问人次（人次，`SUM(login_count)`，含同一用户多次登录，兼容旧版） |
+| `/api/auth/visit/total` | GET | 总访问人次（同 `visited/count`，全称） |
 | `/api/rooms/info` | GET | 房间列表 |
 | `/api/rooms/info/:name` | GET | 单房间详情 |
 | `/newapi/rooms/listen` | SSE | 房间事件流 |

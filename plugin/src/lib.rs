@@ -69,7 +69,8 @@ impl Guest for HSNPhiraPlugin {
         let _serde_args: Vec<Value> = args.iter().map(wit_json_to_serde).collect();
         let result = match method.as_str() {
             "/api/auth/visited/count" => {
-                host_api("auth.unique_visitor_count", &[]).unwrap_or(json!(0))
+                // 总访问人次（同一用户多次登录累加）
+                host_api("auth.total_visit_count", &[]).unwrap_or(json!(0))
             }
 
             "/api/auth/visitor/count" => {
