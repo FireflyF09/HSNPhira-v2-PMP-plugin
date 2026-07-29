@@ -88,9 +88,19 @@ HSNPhira V2 在 SQLite 中维护独立访客计数。PMP 由 `mp_users` 表统�
 **数据迁移（从 SQLite 到 PostgreSQL）：**
 
 ```bash
-sqlite3 phira_stats.db "SELECT COUNT(DISTINCT user_id) FROM user_playtime;" > visited_count.txt
-# PMP 的 mp_users 表会自动累积，无需手动导入旧数据
-# 首次部署后 visited count 从 0 开始，随用户连接自动增长
+# visited_count = SELECT COUNT(*) FROM mp_users，由 PMP 自动维护
+# 首次部署后从 0 开始，用户连接时自动写入 mp_users
+# 如需迁移旧数据，直接 INSERT 到 mp_users 表：
+sqlite3 phira_stats.db "
+  SELECT DISTINCT user_id, 'migrated', 'zh-CN', '', 0, 0, 0, 0
+  FROM user_playtime
+" | psql -d phira_mp_plus -c "
+  CREATE TEMP TABLE tmp_users (user_id INT, name TEXT, lang TEXT, ip TEXT, first BIGINT, last BIGINT, conn BIGINT, updated BIGINT);
+  \copy tmp_users FROM STDIN WITH CSV;
+  INSERT INTO mp_users (user_id, name, language, ip, first_seen_at, last_seen_at, last_connected_at, updated_at)
+  SELECT user_id, name, lang, ip, first, last, conn, updated FROM tmp_users
+  ON CONFLICT (user_id) DO NOTHING;
+"
 ```
 
 访问端点 `/api/auth/visited/count` 返回 JSON：`{"visited_count": 1234}`。
