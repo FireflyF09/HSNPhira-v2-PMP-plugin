@@ -6,7 +6,7 @@ HSNPhira v2 前端所需的 Web API 端点，以 WASM 插件形式运行在 Phir
 
 提供 HSNPhira v2 前端所需的 REST API 端点：
 
-- **访客统计** — 访问过的用户数量
+- **访客统计** — 唯一访客数量（unique_visitor_count）和累计访问人次（total_visit_count）
 - **房间 API** — 房间列表、详情
 - **游玩时间排行** — 在线时长排行
 - **房间事件流** — SSE 实时房间事件
@@ -141,7 +141,9 @@ curl http://localhost:12347/api/rooms/info    # HTTP 验证
 
 | 路由 | 方法 | 用途 |
 |------|------|------|
-| `/api/auth/visited/count` | GET | 访问过的用户数量 |
+| `/api/auth/visited/count` | GET | 访问过的用户数量（兼容旧版，同 `visitor/count`） |
+| `/api/auth/visitor/count` | GET | 唯一访客数量（`unique_visitor_count`） |
+| `/api/auth/visit/total` | GET | 累计访问人次（`total_visit_count`，含同一用户多次登录） |
 | `/api/rooms/info` | GET | 房间列表 |
 | `/api/rooms/info/:name` | GET | 单房间详情 |
 | `/newapi/rooms/listen` | SSE | 房间事件流 |
