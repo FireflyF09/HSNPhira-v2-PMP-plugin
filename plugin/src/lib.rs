@@ -31,6 +31,8 @@ impl Guest for HSNPhiraPlugin {
     fn init() -> Result<(), String> {
         for path in &[
             "/api/auth/visited/count",
+            "/api/auth/visitor/count",
+            "/api/auth/visit/total",
             "/api/rooms/info",
             "/api/rooms/info/:name",
             "/rankapi/playtime_leaderboard",
@@ -67,7 +69,15 @@ impl Guest for HSNPhiraPlugin {
         let _serde_args: Vec<Value> = args.iter().map(wit_json_to_serde).collect();
         let result = match method.as_str() {
             "/api/auth/visited/count" => {
-                host_api("auth.visited_count", &[]).unwrap_or(json!(0))
+                host_api("auth.unique_visitor_count", &[]).unwrap_or(json!(0))
+            }
+
+            "/api/auth/visitor/count" => {
+                host_api("auth.unique_visitor_count", &[]).unwrap_or(json!({"error": "query failed"}))
+            }
+
+            "/api/auth/visit/total" => {
+                host_api("auth.total_visit_count", &[]).unwrap_or(json!({"error": "query failed"}))
             }
 
             "/api/rooms/info" => {
