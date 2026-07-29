@@ -6,7 +6,7 @@
 //! Build: cargo build --target wasm32-unknown-unknown --release
 //! Then:  wasm-tools component new <file>.wasm -o <file>.component.wasm
 
-phira_plugin_sdk::wit_bindgen!("phira-plugin-v2");
+phira_plugin_sdk::wit_bindgen!("phira-plugin-v3");
 export!(HSNPhiraPlugin);
 
 use serde_json::{json, Value};
