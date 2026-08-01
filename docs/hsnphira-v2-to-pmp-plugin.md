@@ -45,6 +45,7 @@ systemctl restart phira-mp-plus
 | 端点 | HSNPhira V2 | PMP 插件 | 变化 |
 |------|------------|----------|------|
 | 访客统计 | `/api/auth/visited/count` | `/api/auth/visited/count` | 无变化 |
+| 房间列表（gooophira 兼容） | — | `/api/rooms` | **新增**（兼容 gooophira-mp `/api/rooms` 输出格式） |
 | 房间列表 | `/api/rooms/info` | `/api/rooms/info` | 无变化 |
 | 房间详情 | `/api/rooms/info/:name` | `/api/rooms/info/:name` | 无变化 |
 | 房间事件流 | `/newapi/rooms/listen` | `/api/rooms/listen` | **路径变化** |
