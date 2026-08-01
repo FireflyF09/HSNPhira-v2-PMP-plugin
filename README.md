@@ -147,7 +147,7 @@ curl http://localhost:12347/api/rooms/info    # HTTP 验证
 | `/api/rooms` | GET | 房间列表（gooophira-mp 兼容格式） |
 | `/api/rooms/info` | GET | 房间列表 |
 | `/api/rooms/info/:name` | GET | 单房间详情 |
-| `/newapi/rooms/listen` | SSE | 房间事件流 |
+| `/api/rooms/listen` | SSE | 房间事件流 |
 | `/rankapi/playtime_leaderboard` | GET | 游玩时间排行榜 |
 
 ## 常见问题
