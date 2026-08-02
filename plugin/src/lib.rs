@@ -76,14 +76,15 @@ fn map_room_entry(entry: &Value) -> Option<Value> {
     let cycle = data.get("cycle").and_then(|v| v.as_bool()).unwrap_or(false);
 
     // host：优先 host_user{name,id}；退化到 host 数值 id。
+    // tphira-mp api.md：host.id / chart.id 为字符串，players[].id 为整数。
     let host = match data.get("host_user") {
         Some(h) if h.is_object() => json!({
             "name": h.get("name").and_then(|v| v.as_str()).unwrap_or(""),
-            "id": h.get("id").cloned().unwrap_or(json!(0)),
+            "id": h.get("id").map(|v| v.to_string()).unwrap_or_else(|| "0".into()),
         }),
         _ => {
             let hid = data.get("host").and_then(|v| v.as_i64()).unwrap_or(-1);
-            json!({"name": hid.to_string(), "id": hid})
+            json!({"name": hid.to_string(), "id": hid.to_string()})
         }
     };
 
@@ -92,7 +93,7 @@ fn map_room_entry(entry: &Value) -> Option<Value> {
         if c.is_object() {
             Some(json!({
                 "name": c.get("name").and_then(|v| v.as_str()).unwrap_or(""),
-                "id": c.get("id").cloned().unwrap_or(json!(0)),
+                "id": c.get("id").map(|v| v.to_string()).unwrap_or_else(|| "0".into()),
             }))
         } else {
             None
@@ -150,7 +151,7 @@ impl Guest for HSNPhiraPlugin {
             "path": "/api/rooms/listen",
             "plugin": "hsnphira-v2-pmp-plugin",
             "event_types": ["create_room", "update_room", "join_room",
-                "leave_room", "new_round"],
+                "leave_room", "player_score", "start_round"],
         })]);
         Ok(())
     }
@@ -220,7 +221,7 @@ impl Guest for HSNPhiraPlugin {
                 }
             }
 
-            // ── SSE event translation ──────────────────────────────
+            // ── SSE event translation（透传服务端格式）──────────────
             "sse:translate" => {
                 let obj = _serde_args.get(0)
                     .and_then(|v| v.as_object()).cloned().unwrap_or_default();
@@ -230,34 +231,10 @@ impl Guest for HSNPhiraPlugin {
                     .and_then(|v| v.as_str())
                     .and_then(|s| serde_json::from_str(s).ok())
                     .unwrap_or(json!({}));
-                // Match server-side event type names (snake_case),
-                // but output original HSNPhira V2 format (PascalCase type,
-                // room_id/user_id fields, type included in data payload).
-                let (hsn_type, hsn_data): (&str, Value) = match raw_type.as_str() {
-                    "create_room" => ("RoomCreate", json!({
-                        "room_id": raw_data.get("room"),
-                        "data": raw_data.get("data"),
-                    })),
-                    "join_room" => ("RoomJoin", json!({
-                        "room_id": raw_data.get("room"),
-                        "user_id": raw_data.get("user"),
-                    })),
-                    "leave_room" => ("RoomLeave", json!({
-                        "room_id": raw_data.get("room"),
-                        "user_id": raw_data.get("user"),
-                    })),
-                    "update_room" => ("RoomModify", json!({
-                        "room_id": raw_data.get("room"),
-                        "data": raw_data.get("data"),
-                    })),
-                    "new_round" => ("RoundComplete", json!({
-                        "room_id": raw_data.get("room"),
-                    })),
-                    _ => ("", json!(null)),
-                };
-                let mut payload = json!({"type": hsn_type});
-                if let Some(obj) = hsn_data.as_object() {
-                    payload.as_object_mut().unwrap().extend(obj.clone());
+                // 透传：type 用服务端 snake_case，字段保持 room/user/data/record。
+                let mut payload = json!({"type": raw_type});
+                if let Some(o) = raw_data.as_object() {
+                    payload.as_object_mut().unwrap().extend(o.clone());
                 }
                 payload
             }
