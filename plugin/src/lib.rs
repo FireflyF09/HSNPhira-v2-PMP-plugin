@@ -132,6 +132,93 @@ fn room_state_compat(state: &str) -> &'static str {
     }
 }
 
+/// 将 PMP `rooms.list`/`rooms.by_name` 快照（`{name, data}`）转换为
+/// HSNPhira v2 后端 `/api/rooms/info` 兼容格式。
+///
+/// V2 格式（docs.phira.htadiy.com v2/backend）：
+/// ```json
+/// {"name": 房间名, "data": {
+///   "host": int, "users": [int], "lock": bool, "cycle": bool,
+///   "chart": int|null, "state": "SELECTING_CHART|WAITING_FOR_READY|PLAYING",
+///   "playing_users": [int],
+///   "rounds": [{"chart": int, "records": [{
+///     "id": int, "player": int, "score": int, "perfect": int, "good": int,
+///     "bad": int, "miss": int, "max_combo": int, "accuracy": float,
+///     "full_combo": bool, "std": float, "std_score": float }]}]}}
+/// ```
+/// 仅提取 V2 契约字段；`records[].id` 用序号合成（PMP 无记录 ID 概念，
+/// V2 前端只将其作为唯一 key 使用）。
+fn map_room_v2(snapshot: &Value) -> Option<Value> {
+    let name = snapshot.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    if name.is_empty() {
+        return None;
+    }
+    let data = snapshot.get("data").cloned().unwrap_or(json!({}));
+
+    let mut rounds = Vec::new();
+    if let Some(arr) = data.get("rounds").and_then(|r| r.as_array()) {
+        for r in arr {
+            let chart = r
+                .get("chart")
+                .or_else(|| r.get("chart_id"))
+                .cloned()
+                .unwrap_or(Value::Null);
+            let mut records = Vec::new();
+            if let Some(recs) = r.get("records").and_then(|x| x.as_array()) {
+                for (idx, rec) in recs.iter().enumerate() {
+                    records.push(json!({
+                        "id": idx,
+                        "player": rec.get("player").cloned().unwrap_or(json!(0)),
+                        "score": rec.get("score").cloned().unwrap_or(json!(0)),
+                        "perfect": rec.get("perfect").cloned().unwrap_or(json!(0)),
+                        "good": rec.get("good").cloned().unwrap_or(json!(0)),
+                        "bad": rec.get("bad").cloned().unwrap_or(json!(0)),
+                        "miss": rec.get("miss").cloned().unwrap_or(json!(0)),
+                        "max_combo": rec.get("max_combo").cloned().unwrap_or(json!(0)),
+                        "accuracy": rec.get("accuracy").cloned().unwrap_or(json!(0.0)),
+                        "full_combo": rec.get("full_combo").cloned().unwrap_or(json!(false)),
+                        "std": rec.get("std").cloned().unwrap_or(json!(0.0)),
+                        "std_score": rec.get("std_score").cloned().unwrap_or(json!(0.0)),
+                    }));
+                }
+            }
+            rounds.push(json!({ "chart": chart, "records": records }));
+        }
+    }
+
+    Some(json!({
+        "name": name,
+        "data": {
+            "host": data.get("host").cloned().unwrap_or(json!(-1)),
+            "users": data.get("users").cloned().unwrap_or(json!([])),
+            "lock": data.get("lock").cloned().unwrap_or_else(|| data.get("locked").cloned().unwrap_or(json!(false))),
+            "cycle": data.get("cycle").cloned().unwrap_or_else(|| data.get("cycling").cloned().unwrap_or(json!(false))),
+            "chart": data.get("chart").cloned().unwrap_or(Value::Null),
+            "state": data.get("state").cloned().unwrap_or(json!("SELECTING_CHART")),
+            "playing_users": data.get("playing_users").cloned().unwrap_or(json!([])),
+            "rounds": rounds,
+        }
+    }))
+}
+
+/// `/api/rooms/info`：全部房间 → V2 数组格式。
+fn rooms_v2_list() -> Value {
+    match host_api("rooms.list", &[]) {
+        Ok(raw) => {
+            let mut list = Vec::new();
+            if let Some(arr) = raw.as_array() {
+                for entry in arr {
+                    if let Some(mapped) = map_room_v2(entry) {
+                        list.push(mapped);
+                    }
+                }
+            }
+            json!(list)
+        }
+        Err(e) => json!({"error": e}),
+    }
+}
+
 impl Guest for HSNPhiraPlugin {
     fn init() -> Result<(), String> {
         for path in &[
@@ -190,12 +277,7 @@ impl Guest for HSNPhiraPlugin {
 
             "/api/rooms" => rooms_compat_list(),
 
-            "/api/rooms/info" => {
-                match host_api("rooms.list", &[]) {
-                    Ok(rooms) => rooms,
-                    Err(e) => json!({"error": e}),
-                }
-            }
+            "/api/rooms/info" => rooms_v2_list(),
 
             "/api/rooms/info/:name" => {
                 let name = _serde_args.get(0).and_then(|v| v.as_str()).unwrap_or("");
@@ -203,7 +285,7 @@ impl Guest for HSNPhiraPlugin {
                     json!({"error": "missing room name"})
                 } else {
                     match host_api("rooms.by_name", &[json!(name)]) {
-                        Ok(data) => data,
+                        Ok(data) => map_room_v2(&data).unwrap_or_else(|| json!({"error": "not_found"})),
                         Err(_) => json!({"error": "not_found"}),
                     }
                 }
