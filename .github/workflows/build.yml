@@ -18,6 +18,7 @@ jobs:
         with:
           repository: HyperSynapseNetwork/Phira-mp-plus
           path: phira-mp-plus
+          ref: v1.0.57
           sparse-checkout: |
             phira-plugin-sdk
             wit

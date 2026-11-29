@@ -1,0 +1,3 @@
+{
+  "capabilities": ["state.read", "http"]
+}

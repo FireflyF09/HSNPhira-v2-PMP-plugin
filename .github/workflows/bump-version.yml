@@ -47,7 +47,7 @@ jobs:
           TAG="v${{ steps.version.outputs.major }}.${{ steps.version.outputs.minor }}.0"
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add Cargo.toml
+          git add plugin/Cargo.toml
           git commit -m "chore: bump version to $TAG"
           git tag -a "$TAG" -m "Version $TAG"
           git push --follow-tags

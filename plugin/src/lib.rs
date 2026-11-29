@@ -23,8 +23,20 @@ fn host_api(method: &str, args: &[Value]) -> Result<Value, String> {
     }
 }
 
-fn register_route(path: &str) {
-    let _ = host_api("http.register_route", &[json!({"path": path, "plugin": "hsnphira-v2-pmp-plugin"})]);
+fn register_route(path: &str) -> Result<(), String> {
+    host_api(
+        "http.register_route",
+        &[json!({"path": path, "plugin": "hsnphira-v2-pmp-plugin"})],
+    )
+    .map(|_| ())
+}
+
+/// Error body carrying the HTTP status the host should answer with.
+///
+/// The host maps `http_status` in the 4xx/5xx range onto the real response
+/// status; without it every plugin error would be a 200 with an error body.
+fn http_error(status: u16, message: impl Into<String>) -> Value {
+    json!({"http_status": status, "error": message.into()})
 }
 
 /// 将 PMP `rooms.list` 快照转换为 gooophira-mp `/api/rooms` 兼容格式。
@@ -221,6 +233,8 @@ fn rooms_v2_list() -> Value {
 
 impl Guest for HSNPhiraPlugin {
     fn init() -> Result<(), String> {
+        // Propagate registration failures: a plugin that silently registers no
+        // routes looks healthy but answers 404 for the whole API surface.
         for path in &[
             "/api/auth/visited/count",
             "/api/auth/visitor/count",
@@ -230,16 +244,18 @@ impl Guest for HSNPhiraPlugin {
             "/api/rooms/info/:name",
             "/rankapi/playtime_leaderboard",
         ] {
-            register_route(path);
+            register_route(path)
+                .map_err(|error| format!("register route {path}: {error}"))?;
         }
         // Register SSE stream for /api/rooms/listen.
         // event_types use server-side RoomEvent::event_type() names.
-        let _ = host_api("sse.register_stream", &[json!({
+        host_api("sse.register_stream", &[json!({
             "path": "/api/rooms/listen",
             "plugin": "hsnphira-v2-pmp-plugin",
             "event_types": ["create_room", "update_room", "join_room",
                 "leave_room", "player_score", "start_round"],
-        })]);
+        })])
+        .map_err(|error| format!("register SSE /api/rooms/listen: {error}"))?;
         Ok(())
     }
 
@@ -262,17 +278,26 @@ impl Guest for HSNPhiraPlugin {
         let _serde_args: Vec<Value> = args.iter().map(wit_json_to_serde).collect();
         let result = match method.as_str() {
             "/api/auth/visited/count" => {
-                // 唯一已访问用户数
-                host_api("auth.unique_visitor_count", &[]).unwrap_or(json!({"error": "query failed"}))
+                // 唯一已访问用户数（mp_users 行数）；契约见 docs，返回对象而非裸整数。
+                match host_api("auth.unique_visitor_count", &[]) {
+                    Ok(count) => json!({"visited_count": count}),
+                    Err(error) => http_error(500, error),
+                }
             }
 
             "/api/auth/visitor/count" => {
-                // 总访问人次（同一用户多次登录累加）
-                host_api("auth.total_visit_count", &[]).unwrap_or(json!(0))
+                // 总访问人次（mp_user_visits 行数，同一用户多次登录累加）。
+                match host_api("auth.total_visit_count", &[]) {
+                    Ok(count) => json!({"visitor_count": count}),
+                    Err(error) => http_error(500, error),
+                }
             }
 
             "/api/auth/visit/total" => {
-                host_api("auth.total_visit_count", &[]).unwrap_or(json!({"error": "query failed"}))
+                match host_api("auth.total_visit_count", &[]) {
+                    Ok(count) => json!({"total_visits": count}),
+                    Err(error) => http_error(500, error),
+                }
             }
 
             "/api/rooms" => rooms_compat_list(),
@@ -282,11 +307,12 @@ impl Guest for HSNPhiraPlugin {
             "/api/rooms/info/:name" => {
                 let name = _serde_args.get(0).and_then(|v| v.as_str()).unwrap_or("");
                 if name.is_empty() {
-                    json!({"error": "missing room name"})
+                    http_error(400, "missing room name")
                 } else {
                     match host_api("rooms.by_name", &[json!(name)]) {
-                        Ok(data) => map_room_v2(&data).unwrap_or_else(|| json!({"error": "not_found"})),
-                        Err(_) => json!({"error": "not_found"}),
+                        Ok(data) => map_room_v2(&data)
+                            .unwrap_or_else(|| http_error(404, "not_found")),
+                        Err(_) => http_error(404, "not_found"),
                     }
                 }
             }
@@ -321,7 +347,7 @@ impl Guest for HSNPhiraPlugin {
                 payload
             }
 
-            _ => json!({"error": format!("unknown route: {method}")}),
+            _ => http_error(404, format!("unknown route: {method}")),
         };
         ApiResult::Ok(json_value_to_wit(&result))
     }

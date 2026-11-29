@@ -33,8 +33,9 @@ nginx 反向代理 /api/* → localhost:5000
 **之后（PMP 插件）：**
 ```bash
 # 只需要一个 .wasm 文件
-mkdir -p plugins/hsnphira-v2
-cp hsnphira_v2_pmp_plugin.component.wasm plugins/hsnphira-v2/plugin.wasm
+mkdir -p plugins
+cp hsnphira_v2_pmp_plugin.component.wasm plugins/hsnphira-v2-pmp-plugin.wasm
+cp deploy/hsnphira-v2-pmp-plugin.capabilities.json plugins/
 # 重启 PMP 即生效
 systemctl restart phira-mp-plus
 # PMP 自动管理 /api/* 路由
@@ -104,7 +105,11 @@ sqlite3 phira_stats.db "
 "
 ```
 
-访问端点 `/api/auth/visited/count` 返回 JSON：`{"visited_count": 1234}`。
+访问端点返回 JSON（错误时带 `http_status`，由宿主映射为真实状态码）：
+
+- `/api/auth/visited/count` → `{"visited_count": 1234}`（唯一访客，`mp_users` 行数）
+- `/api/auth/visitor/count` → `{"visitor_count": 5678}`（总访问人次，`mp_user_visits` 行数）
+- `/api/auth/visit/total` → `{"total_visits": 5678}`
 
 ### 5. 鉴权变化
 
