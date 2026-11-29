@@ -65,6 +65,7 @@ jobs:
         with:
           repository: HyperSynapseNetwork/Phira-mp-plus
           path: phira-mp-plus
+          ref: v1.0.57
           sparse-checkout: |
             phira-plugin-sdk
             wit
@@ -90,7 +91,9 @@ jobs:
           wasm-tools component new \
             target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.wasm \
             -o target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm
-          echo "构建完成: $(ls -lh target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm | awk '{print $5}')"
+          cp target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm \
+             target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.wasm
+          echo "构建完成: $(ls -lh target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.wasm | awk '{print $5}')"
 
       - name: 创建 Release
         uses: softprops/action-gh-release@v2
@@ -105,7 +108,9 @@ jobs:
             ${{ github.event.inputs.description }}
 
             ### WASM 下载
-            `plugin.wasm` — 复制到 `plugins/hsnphira-v2-pmp-plugin.wasm` 使用
+            - `hsnphira-v2-pmp-plugin.wasm` — 复制到 `plugins/hsnphira-v2-pmp-plugin.wasm`
+            - `hsnphira-v2-pmp-plugin.capabilities.json` — 同一目录，声明 `state.read` + `http` 能力
           files: |
-            plugin/target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm
+            plugin/target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.wasm
+            deploy/hsnphira-v2-pmp-plugin.capabilities.json
           prerelease: false

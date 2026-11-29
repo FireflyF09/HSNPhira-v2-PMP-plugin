@@ -17,11 +17,13 @@ HSNPhira v2 前端所需的 Web API 端点，以 WASM 插件形式运行在 Phir
 
 ```bash
 # 1. 创建插件目录
-mkdir -p /path/to/phira-mp-plus/plugins/hsnphira-v2
+mkdir -p /path/to/phira-mp-plus/plugins
 
-# 2. 下载最新 Release 的 .wasm
-wget -O /path/to/phira-mp-plus/plugins/hsnphira-v2/plugin.wasm \
-  https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin/releases/latest/download/hsnphira_v2_pmp_plugin.wasm
+# 2. 下载最新 Release 的 .wasm 与能力声明（必须放在同一目录、同一文件名基）
+wget -O /path/to/phira-mp-plus/plugins/hsnphira-v2-pmp-plugin.wasm \
+  https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin/releases/latest/download/hsnphira-v2-pmp-plugin.wasm
+wget -O /path/to/phira-mp-plus/plugins/hsnphira-v2-pmp-plugin.capabilities.json \
+  https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin/releases/latest/download/hsnphira-v2-pmp-plugin.capabilities.json
 
 # 3. 重启服务器
 systemctl restart phira-mp-plus
@@ -118,15 +120,19 @@ cargo clean
 ### 1. 从 Release 下载（推荐）
 
 ```bash
-wget -O /path/to/phira-mp-plus/plugins/hsnphira-v2/plugin.wasm \
-  https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin/releases/latest/download/hsnphira_v2_pmp_plugin.wasm
+wget -O /path/to/phira-mp-plus/plugins/hsnphira-v2-pmp-plugin.wasm \
+  https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin/releases/latest/download/hsnphira-v2-pmp-plugin.wasm
+wget -O /path/to/phira-mp-plus/plugins/hsnphira-v2-pmp-plugin.capabilities.json \
+  https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin/releases/latest/download/hsnphira-v2-pmp-plugin.capabilities.json
 ```
 
 ### 2. 或从本地构建复制
 
 ```bash
 cp target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm \
-   /path/to/phira-mp-plus/plugins/hsnphira-v2/plugin.wasm
+   /path/to/phira-mp-plus/plugins/hsnphira-v2-pmp-plugin.wasm
+cp deploy/hsnphira-v2-pmp-plugin.capabilities.json \
+   /path/to/phira-mp-plus/plugins/
 ```
 
 ### 3. 验证
