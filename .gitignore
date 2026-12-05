@@ -1,3 +1,5 @@
 target/
 *.wasm
 Cargo.lock
+target/
+**/target/
