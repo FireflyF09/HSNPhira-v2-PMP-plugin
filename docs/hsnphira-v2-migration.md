@@ -116,4 +116,4 @@ done
 
 - [HSNPhira backend-extension 分支](https://github.com/HyperSynapseNetwork/HSNPhira/tree/backend-extension)
 - [HSNPhira backend-remake 分支](https://github.com/HyperSynapseNetwork/HSNPhira/tree/backend-remake)
-- [Phira-mp+ WIT 插件 SDK](../../phira-plugin-sdk/)
+- [Phira-mp+ WIT 插件 SDK](https://github.com/HyperSynapseNetwork/Phira-mp-plus/tree/v1.0.57/phira-plugin-sdk)

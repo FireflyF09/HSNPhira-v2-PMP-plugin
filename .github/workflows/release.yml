@@ -60,34 +60,34 @@ jobs:
             fi
           fi
 
-      - name: Checkout Phira-mp+（获取 phira-plugin-sdk 依赖）
+      - name: Checkout pinned Phira-mp+ WIT
         uses: actions/checkout@v4
         with:
           repository: HyperSynapseNetwork/Phira-mp-plus
           path: phira-mp-plus
           ref: v1.0.57
-          sparse-checkout: |
-            phira-plugin-sdk
-            wit
+          sparse-checkout: wit
 
-      - name: Setup symlinks for dependencies
+      - name: Verify vendored WIT matches pinned SDK tag
         run: |
-          rm -rf phira-plugin-sdk wit
-          ln -s $PWD/phira-mp-plus/phira-plugin-sdk $PWD/phira-plugin-sdk
-          ln -s $PWD/phira-mp-plus/wit $PWD/wit
+          grep -F 'tag = "v1.0.57"' plugin/Cargo.toml
+          diff -u phira-mp-plus/wit/phira-plugin.wit wit/phira-plugin.wit
 
       - name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           target: wasm32-unknown-unknown
 
+      - name: Run contract tests
+        run: cargo test -p hsnphira-v2-contract
+
       - name: Install wasm-tools
         run: cargo install wasm-tools
 
       - name: 构建 WASM 插件
-        working-directory: plugin
         run: |
-          cargo build --target wasm32-unknown-unknown --release
+          cargo build -p hsnphira-v2-pmp-plugin \
+            --target wasm32-unknown-unknown --release
           wasm-tools component new \
             target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.wasm \
             -o target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm
@@ -111,6 +111,6 @@ jobs:
             - `hsnphira-v2-pmp-plugin.wasm` — 复制到 `plugins/hsnphira-v2-pmp-plugin.wasm`
             - `hsnphira-v2-pmp-plugin.capabilities.json` — 同一目录，声明 `state.read` + `http` 能力
           files: |
-            plugin/target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.wasm
+            target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.wasm
             deploy/hsnphira-v2-pmp-plugin.capabilities.json
           prerelease: false

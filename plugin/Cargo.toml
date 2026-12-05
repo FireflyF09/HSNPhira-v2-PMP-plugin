@@ -9,6 +9,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 phira-plugin-sdk = { git = "https://github.com/HyperSynapseNetwork/Phira-mp-plus.git", tag = "v1.0.57" }
+hsnphira-v2-contract = { path = "../contract" }
 serde_json = "1.0"
 
 # WIT bindgen for guest (WASM component model)
@@ -16,5 +17,3 @@ wit-bindgen = { version = "0.57", optional = true }
 
 [features]
 default = ["wit-bindgen"]
-
-[workspace]
