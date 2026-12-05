@@ -133,7 +133,7 @@ export HSN_SECRET_KEY="your-secret-key"
 
 ### 6. 前端适配
 
-**仅需更新 SSE 端点 URL：**
+如果前端原本按 V2 事件契约（`RoomCreate` 等）处理，只需更新 SSE 端点 URL：
 
 ```javascript
 // 之前（HSNPhira V2 Python 后端）
@@ -143,7 +143,7 @@ const source = new EventSource("/newapi/rooms/listen");
 const source = new EventSource("/api/rooms/listen");
 ```
 
-事件类型和 data 格式完全不变，无需修改事件处理代码。
+如果现有前端是按旧版插件透传的 snake_case 事件名写的，请按第 3 节的事件表调整。
 
 ## 构建指引
 

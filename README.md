@@ -183,5 +183,5 @@ xcode-select --install
 ```bash
 cargo install sccache
 export RUSTC_WRAPPER=sccache
-cargo build --target wasm32-unknown-unknown
+cargo build -p hsnphira-v2-pmp-plugin --target wasm32-unknown-unknown
 ```
