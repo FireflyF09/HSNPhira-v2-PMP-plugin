@@ -9,8 +9,9 @@
 phira_plugin_sdk::wit_bindgen!("phira-plugin-v3");
 export!(HSNPhiraPlugin);
 
-use serde_json::{json, Value};
 use crate::phira::plugin::phira_host;
+use hsnphira_v2_contract::{map_room_entry, map_room_v2, translate_sse_message};
+use serde_json::{json, Value};
 
 struct HSNPhiraPlugin;
 
@@ -75,144 +76,6 @@ fn rooms_compat_list() -> Value {
     json!({"rooms": rooms, "total": total})
 }
 
-/// 将一条 PMP `rooms.list` 快照（`{name, data}`）映射为 gooophira 房间条目。
-/// 纯函数（无主机调用），便于单元测试。
-fn map_room_entry(entry: &Value) -> Option<Value> {
-    let name = entry.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    if name.is_empty() {
-        return None;
-    }
-    let data = entry.get("data").cloned().unwrap_or(json!({}));
-    let state = room_state_compat(data.get("state").and_then(|v| v.as_str()).unwrap_or(""));
-    let locked = data.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-    let cycle = data.get("cycle").and_then(|v| v.as_bool()).unwrap_or(false);
-
-    // host：优先 host_user{name,id}；退化到 host 数值 id。
-    // tphira-mp api.md：host.id / chart.id 为字符串，players[].id 为整数。
-    let host = match data.get("host_user") {
-        Some(h) if h.is_object() => json!({
-            "name": h.get("name").and_then(|v| v.as_str()).unwrap_or(""),
-            "id": h.get("id").map(|v| v.to_string()).unwrap_or_else(|| "0".into()),
-        }),
-        _ => {
-            let hid = data.get("host").and_then(|v| v.as_i64()).unwrap_or(-1);
-            json!({"name": hid.to_string(), "id": hid.to_string()})
-        }
-    };
-
-    // chart：chart_info{id,name}；无谱面时为 null。
-    let chart = data.get("chart_info").and_then(|c| {
-        if c.is_object() {
-            Some(json!({
-                "name": c.get("name").and_then(|v| v.as_str()).unwrap_or(""),
-                "id": c.get("id").map(|v| v.to_string()).unwrap_or_else(|| "0".into()),
-            }))
-        } else {
-            None
-        }
-    });
-
-    // players：users_info[{id,name}] → {name,id}。
-    let mut players = Vec::new();
-    if let Some(users) = data.get("users_info").and_then(|u| u.as_array()) {
-        for u in users {
-            players.push(json!({
-                "name": u.get("name").and_then(|v| v.as_str()).unwrap_or(""),
-                "id": u.get("id").cloned().unwrap_or(json!(0)),
-            }));
-        }
-    }
-
-    Some(json!({
-        "roomid": name,
-        "cycle": cycle,
-        "lock": locked,
-        "host": host,
-        "state": state,
-        "chart": chart,
-        "players": players,
-    }))
-}
-
-/// PMP `state` 字符串（`SELECTING_CHART`/`WAITING_FOR_READY`/`PLAYING`）→
-/// gooophira `roomStateString` 输出（`select_chart`/`waiting_for_ready`/`playing`）。
-fn room_state_compat(state: &str) -> &'static str {
-    match state {
-        "PLAYING" => "playing",
-        "WAITING_FOR_READY" => "waiting_for_ready",
-        _ => "select_chart",
-    }
-}
-
-/// 将 PMP `rooms.list`/`rooms.by_name` 快照（`{name, data}`）转换为
-/// HSNPhira v2 后端 `/api/rooms/info` 兼容格式。
-///
-/// V2 格式（docs.phira.htadiy.com v2/backend）：
-/// ```json
-/// {"name": 房间名, "data": {
-///   "host": int, "users": [int], "lock": bool, "cycle": bool,
-///   "chart": int|null, "state": "SELECTING_CHART|WAITING_FOR_READY|PLAYING",
-///   "playing_users": [int],
-///   "rounds": [{"chart": int, "records": [{
-///     "id": int, "player": int, "score": int, "perfect": int, "good": int,
-///     "bad": int, "miss": int, "max_combo": int, "accuracy": float,
-///     "full_combo": bool, "std": float, "std_score": float }]}]}}
-/// ```
-/// 仅提取 V2 契约字段；`records[].id` 用序号合成（PMP 无记录 ID 概念，
-/// V2 前端只将其作为唯一 key 使用）。
-fn map_room_v2(snapshot: &Value) -> Option<Value> {
-    let name = snapshot.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    if name.is_empty() {
-        return None;
-    }
-    let data = snapshot.get("data").cloned().unwrap_or(json!({}));
-
-    let mut rounds = Vec::new();
-    if let Some(arr) = data.get("rounds").and_then(|r| r.as_array()) {
-        for r in arr {
-            let chart = r
-                .get("chart")
-                .or_else(|| r.get("chart_id"))
-                .cloned()
-                .unwrap_or(Value::Null);
-            let mut records = Vec::new();
-            if let Some(recs) = r.get("records").and_then(|x| x.as_array()) {
-                for (idx, rec) in recs.iter().enumerate() {
-                    records.push(json!({
-                        "id": idx,
-                        "player": rec.get("player").cloned().unwrap_or(json!(0)),
-                        "score": rec.get("score").cloned().unwrap_or(json!(0)),
-                        "perfect": rec.get("perfect").cloned().unwrap_or(json!(0)),
-                        "good": rec.get("good").cloned().unwrap_or(json!(0)),
-                        "bad": rec.get("bad").cloned().unwrap_or(json!(0)),
-                        "miss": rec.get("miss").cloned().unwrap_or(json!(0)),
-                        "max_combo": rec.get("max_combo").cloned().unwrap_or(json!(0)),
-                        "accuracy": rec.get("accuracy").cloned().unwrap_or(json!(0.0)),
-                        "full_combo": rec.get("full_combo").cloned().unwrap_or(json!(false)),
-                        "std": rec.get("std").cloned().unwrap_or(json!(0.0)),
-                        "std_score": rec.get("std_score").cloned().unwrap_or(json!(0.0)),
-                    }));
-                }
-            }
-            rounds.push(json!({ "chart": chart, "records": records }));
-        }
-    }
-
-    Some(json!({
-        "name": name,
-        "data": {
-            "host": data.get("host").cloned().unwrap_or(json!(-1)),
-            "users": data.get("users").cloned().unwrap_or(json!([])),
-            "lock": data.get("lock").cloned().unwrap_or_else(|| data.get("locked").cloned().unwrap_or(json!(false))),
-            "cycle": data.get("cycle").cloned().unwrap_or_else(|| data.get("cycling").cloned().unwrap_or(json!(false))),
-            "chart": data.get("chart").cloned().unwrap_or(Value::Null),
-            "state": data.get("state").cloned().unwrap_or(json!("SELECTING_CHART")),
-            "playing_users": data.get("playing_users").cloned().unwrap_or(json!([])),
-            "rounds": rounds,
-        }
-    }))
-}
-
 /// `/api/rooms/info`：全部房间 → V2 数组格式。
 fn rooms_v2_list() -> Value {
     match host_api("rooms.list", &[]) {
@@ -227,7 +90,7 @@ fn rooms_v2_list() -> Value {
             }
             json!(list)
         }
-        Err(e) => json!({"error": e}),
+        Err(error) => http_error(500, error),
     }
 }
 
@@ -262,7 +125,7 @@ impl Guest for HSNPhiraPlugin {
     fn get_info() -> PluginInfo {
         PluginInfo {
             name: "hsnphira-v2-pmp-plugin".to_string(),
-            version: "0.1.0".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
             author: "FireflyF09".to_string(),
             description: "HSNPhira v2 Frontend Web API".to_string(),
         }
@@ -305,6 +168,8 @@ impl Guest for HSNPhiraPlugin {
             "/api/rooms/info" => rooms_v2_list(),
 
             "/api/rooms/info/:name" => {
+                // The host percent-decodes route parameters before dispatch;
+                // the plugin must pass the name through without re-encoding.
                 let name = _serde_args.get(0).and_then(|v| v.as_str()).unwrap_or("");
                 if name.is_empty() {
                     http_error(400, "missing room name")
@@ -329,22 +194,10 @@ impl Guest for HSNPhiraPlugin {
                 }
             }
 
-            // ── SSE event translation（透传服务端格式）──────────────
+            // ── SSE event translation（映射到 HSNPhira v2 契约）──────
             "sse:translate" => {
-                let obj = _serde_args.get(0)
-                    .and_then(|v| v.as_object()).cloned().unwrap_or_default();
-                let raw_type = obj.get("event_type")
-                    .and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let raw_data: Value = obj.get("data")
-                    .and_then(|v| v.as_str())
-                    .and_then(|s| serde_json::from_str(s).ok())
-                    .unwrap_or(json!({}));
-                // 透传：type 用服务端 snake_case，字段保持 room/user/data/record。
-                let mut payload = json!({"type": raw_type});
-                if let Some(o) = raw_data.as_object() {
-                    payload.as_object_mut().unwrap().extend(o.clone());
-                }
-                payload
+                let message = _serde_args.first().cloned().unwrap_or_else(|| json!({}));
+                translate_sse_message(&message)
             }
 
             _ => http_error(404, format!("unknown route: {method}")),

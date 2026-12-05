@@ -52,36 +52,37 @@ systemctl restart phira-mp-plus
 | 房间事件流 | `/newapi/rooms/listen` | `/api/rooms/listen` | **路径变化** |
 | 游玩排行 | `/rankapi/playtime_leaderboard` | `/rankapi/playtime_leaderboard` | 无变化 |
 
-### 3. SSE 事件格式（无变化）
+### 3. SSE 事件格式（映射后与 V2 契约一致）
 
-SSE 事件格式与 HSNPhira V2 Python 后端完全一致，前端无需修改。
+PMP 的原始房间事件使用 snake_case 名称和 `room` / `user` / `data` / `record` / `round` 字段。插件在 `sse:translate` 中把它们映射为 V2 事件名与字段；SSE 的 `event:` 名称与 data 内的 `type` 保持一致。
 
-```json
-event: RoomCreate
-data: {"type": "RoomCreate", "room_id": "test_room", "data": {...}}
+| PMP 事件 | V2 事件 | V2 data | 说明 |
+|----------|---------|---------|------|
+| `create_room` | `RoomCreate` | `{"type":"RoomCreate","room_id":"test_room","data":{...}}` | 新房间 |
+| `update_room` | `RoomModify` | `{"type":"RoomModify","room_id":"test_room","data":{...}}` | 房间数据更新 |
+| `join_room` | `RoomJoin` | `{"type":"RoomJoin","room_id":"test_room","user_id":16}` | 用户加入房间 |
+| `leave_room` | `RoomLeave` | `{"type":"RoomLeave","room_id":"test_room","user_id":16}` | 用户离开房间 |
+| `player_score` | `RoomModify` | `{"type":"RoomModify","room_id":"test_room","data":{"record":{...}}}` | 实时成绩增量；V2 没有独立的单条成绩事件，不需要实时分数的客户端可忽略 `data.record` |
+| `start_round` | `RoundComplete` | `{"type":"RoundComplete","room_id":"test_room"}` | 轮次切换（事件名沿用 V2 契约）；谱面与成绩明细通过 `/api/rooms/info` 获取 |
 
-event: RoomJoin
-data: {"type": "RoomJoin", "room_id": "test_room", "user_id": 16}
+字段映射规则：
 
-event: RoomLeave
-data: {"type": "RoomLeave", "room_id": "test_room", "user_id": 16}
+- `room` → `room_id`，`user` → `user_id`；
+- `data` 原样放入 `data`；
+- `player_score` 的 `record` 放入 `data.record`；
+- `start_round` 的 `round` 详情不放入 `RoundComplete`，与 V2 事件格式保持一致。
 
-event: RoomModify
-data: {"type": "RoomModify", "room_id": "test_room", "data": {...}}
-
-event: RoundComplete
-data: {"type": "RoundComplete", "room_id": "test_room"}
-```
+未知事件按原样透传：`type` 保留服务端事件名，其余字段不变，便于后续扩展；前端应忽略不认识的 `type`。
 
 #### 仅有的变化：SSE 端点路径
 
 | 项目 | HSNPhira V2 | PMP 插件 |
 |------|------------|----------|
 | SSE 端点 | `/newapi/rooms/listen` | `/api/rooms/listen` |
-| 事件体格式 | 同上 | 完全相同 |
-| 事件名 | `RoomCreate` / `RoomJoin` / `RoomLeave` / `RoomModify` / `RoundComplete` | 完全相同 |
-| 字段名 | `room_id`, `user_id` | 完全相同 |
-| `type` 字段 | 包含在 data 中 | 完全相同 |
+| 事件体格式 | 同上 | 映射后一致 |
+| 事件名 | `RoomCreate` / `RoomJoin` / `RoomLeave` / `RoomModify` / `RoundComplete` | 映射后一致 |
+| 字段名 | `room_id`, `user_id` | 映射后一致 |
+| `type` 字段 | 包含在 data 中 | 包含在 data 中 |
 
 ### 4. 访客统计（visited count）
 
@@ -130,9 +131,9 @@ export HSN_SECRET_KEY="your-secret-key"
 }
 ```
 
-### 5. 前端适配
+### 6. 前端适配
 
-**仅需更新 SSE 端点 URL：**
+如果前端原本按 V2 事件契约（`RoomCreate` 等）处理，只需更新 SSE 端点 URL：
 
 ```javascript
 // 之前（HSNPhira V2 Python 后端）
@@ -142,7 +143,7 @@ const source = new EventSource("/newapi/rooms/listen");
 const source = new EventSource("/api/rooms/listen");
 ```
 
-事件类型和 data 格式完全不变，无需修改事件处理代码。
+如果现有前端是按旧版插件透传的 snake_case 事件名写的，请按第 3 节的事件表调整。
 
 ## 构建指引
 
@@ -153,16 +154,13 @@ const source = new EventSource("/api/rooms/listen");
 rustup target add wasm32-unknown-unknown
 cargo install wasm-tools
 
-# 2. 获取 SDK
-# 从 PMP Release 下载 phira-plugin-sdk.tar.gz
-wget https://github.com/HyperSynapseNetwork/Phira-mp-plus/releases/latest/download/phira-plugin-sdk.tar.gz
-tar xzf phira-plugin-sdk.tar.gz
-
-# 3. 构建
-cargo build --target wasm32-unknown-unknown --release
+# 2. 在仓库根目录构建
+# Cargo 会按 plugin/Cargo.toml 固定的 tag 获取 phira-plugin-sdk；
+# wit/phira-plugin.wit 是同一 tag 的同步副本，无需额外下载。
+cargo build -p hsnphira-v2-pmp-plugin --target wasm32-unknown-unknown --release
 wasm-tools component new \
   target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.wasm \
-  -o target/hsnphira-v2-pmp-plugin.component.wasm
+  -o target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.component.wasm
 ```
 
 ## 常见问题
@@ -174,7 +172,7 @@ wasm-tools component new \
 1. 插件 WASM 已更新到最新版本
 2. 服务器 PMP 版本 ≥ 0.5.1650
 
-旧版插件使用 `"RoomCreate"` 等事件名，但服务器发送 `"create_room"`。新版插件已适配服务器的事件名。
+旧版插件直接透传服务端的 snake_case 事件名。当前版本在 `sse:translate` 中映射为 `RoomCreate` / `RoomModify` / `RoomJoin` / `RoomLeave` / `RoundComplete`，并统一使用 `room_id` / `user_id` 字段。如果前端仍收到 snake_case 事件，说明加载的是旧版 `.wasm`。
 
 ### 鉴权失败
 

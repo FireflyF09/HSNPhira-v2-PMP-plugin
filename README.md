@@ -67,23 +67,9 @@ git clone https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin
 cd HSNPhira-v2-PMP-plugin
 ```
 
-### 2. 下载 SDK 依赖
+### 2. 准备 SDK 与 WIT
 
-插件编译需要 `phira-plugin-sdk` 和 WIT 定义文件（来自 [Phira-mp-plus](https://github.com/HyperSynapseNetwork/Phira-mp-plus) 仓库）：
-
-```bash
-# 方式一：从 PMP Release 下载（推荐）
-wget https://github.com/HyperSynapseNetwork/Phira-mp-plus/releases/latest/download/phira-plugin-sdk.tar.gz
-tar xzf phira-plugin-sdk.tar.gz
-# 解压后得到 phira-plugin-sdk/ 和 wit/
-
-# 方式二：从主仓库直接克隆
-git clone --depth 1 --filter=blob:none \
-    https://github.com/HyperSynapseNetwork/Phira-mp-plus \
-    /tmp/phira-mp-plus
-ln -s /tmp/phira-mp-plus/phira-plugin-sdk ./phira-plugin-sdk
-ln -s /tmp/phira-mp-plus/wit ./wit
-```
+Cargo 会按 `plugin/Cargo.toml` 中固定的 tag（`v1.0.57`）自动获取 `phira-plugin-sdk`。仓库内的 `wit/phira-plugin.wit` 是同一 tag 的同步副本，无需额外下载或建软链；升级 SDK tag 时需同时更新该文件（CI 会校验两者一致）。
 
 ### 3. 安装 wasm-tools
 
@@ -91,17 +77,23 @@ ln -s /tmp/phira-mp-plus/wit ./wit
 cargo install wasm-tools
 ```
 
-### 4. 编译
+### 4. 编译（在仓库根目录执行）
 
 ```bash
 rustup target add wasm32-unknown-unknown
-cargo build --target wasm32-unknown-unknown --release
+cargo build -p hsnphira-v2-pmp-plugin --target wasm32-unknown-unknown --release
 wasm-tools component new \
   target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.wasm \
   -o target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm
 ```
 
-产物：`target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm`
+产物：`target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm`（工作区共享根目录 `target/`）
+
+契约映射单测不依赖 WASM 运行时：
+
+```bash
+cargo test -p hsnphira-v2-contract
+```
 
 ### 5. 查看编译产物
 
@@ -147,9 +139,9 @@ curl http://localhost:12347/api/rooms/info    # HTTP 验证
 
 | 路由 | 方法 | 用途 |
 |------|------|------|
-| `/api/auth/visitor/count` | GET | 唯一访客数量（人数，`COUNT(*) FROM mp_users`） |
-| `/api/auth/visited/count` | GET | 总访问人次（人次，`SUM(login_count)`，含同一用户多次登录，兼容旧版） |
-| `/api/auth/visit/total` | GET | 总访问人次（同 `visited/count`，全称） |
+| `/api/auth/visited/count` | GET | 唯一访客数量（人数，`COUNT(*) FROM mp_users`） |
+| `/api/auth/visitor/count` | GET | 总访问人次（人次，含同一用户多次登录） |
+| `/api/auth/visit/total` | GET | 总访问人次（同 `visitor/count`，全称） |
 | `/api/rooms` | GET | 房间列表（gooophira-mp 兼容格式） |
 | `/api/rooms/info` | GET | 房间列表 |
 | `/api/rooms/info/:name` | GET | 单房间详情 |
@@ -164,18 +156,17 @@ curl http://localhost:12347/api/rooms/info    # HTTP 验证
 failed to read path for WIT ../wit/phira-plugin.wit
 ```
 
-解决：确认 `wit/` 目录存在于项目根目录：
+解决：确认仓库内的 `wit/phira-plugin.wit` 存在，且与 `plugin/Cargo.toml` 固定的 SDK tag 一致：
 
 ```bash
 ls wit/phira-plugin.wit
-# 或从 PMP Release 下载 SDK tarball（内含 wit/）
 ```
 
 ### wit-bindgen 未安装
 
 ```toml
 [dependencies]
-wit-bindgen = "0.58"
+wit-bindgen = "0.57"
 ```
 
 ### 编译缺少 C 编译器
@@ -192,5 +183,5 @@ xcode-select --install
 ```bash
 cargo install sccache
 export RUSTC_WRAPPER=sccache
-cargo build --target wasm32-unknown-unknown
+cargo build -p hsnphira-v2-pmp-plugin --target wasm32-unknown-unknown
 ```
