@@ -112,7 +112,17 @@ sqlite3 phira_stats.db "
 - `/api/auth/visitor/count` → `{"visitor_count": 5678}`（总访问人次，`mp_user_visits` 行数）
 - `/api/auth/visit/total` → `{"total_visits": 5678}`
 
-### 5. 鉴权变化
+### 4.1 跨域（CORS）
+
+PMP 默认只允许同源请求。前端与 PMP HTTP 端口不同源时，在 `server_config.yml` 增加：
+
+```yaml
+cors_allow_origins: ["https://your-frontend.example"]
+```
+
+同源部署（nginx 将 `/api/*` 反代到 PMP）无需配置。
+
+## 5. 鉴权变化
 
 HSNPhira V2 使用独立的 API token 鉴权。PMP 插件使用 PMP 的 Shared Key 鉴权机制：
 
