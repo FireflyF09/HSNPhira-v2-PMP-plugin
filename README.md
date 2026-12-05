@@ -117,6 +117,9 @@ cargo clean
 
 ## 部署
 
+> 前端与 PMP HTTP 不同源时，需要在 PMP 的 `server_config.yml` 配置 `cors_allow_origins`。
+
+
 ### 1. 从 Release 下载（推荐）
 
 ```bash
