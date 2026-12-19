@@ -69,7 +69,7 @@ cd HSNPhira-v2-PMP-plugin
 
 ### 2. 准备 SDK 与 WIT
 
-Cargo 会按 `plugin/Cargo.toml` 中固定的 tag（`v1.0.57`）自动获取 `phira-plugin-sdk`。仓库内的 `wit/phira-plugin.wit` 是同一 tag 的同步副本，无需额外下载或建软链；升级 SDK tag 时需同时更新该文件（CI 会校验两者一致）。
+Cargo 会按 `plugin/Cargo.toml` 中固定的 tag（`v1.0.115`）自动获取 `phira-plugin-sdk`。仓库内的 `wit/phira-plugin.wit` 是同一 tag 的同步副本，无需额外下载或建软链；升级 SDK tag 时需同时更新该文件（CI 会校验两者一致）。
 
 ### 3. 安装 wasm-tools
 

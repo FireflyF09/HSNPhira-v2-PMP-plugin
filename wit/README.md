@@ -1,7 +1,7 @@
 # Vendored WIT
 
 `phira-plugin.wit` is a byte-for-byte copy of
-`HyperSynapseNetwork/Phira-mp-plus` at tag `v1.0.57`, matching the
+`HyperSynapseNetwork/Phira-mp-plus` at tag `v1.0.115`, matching the
 `phira-plugin-sdk` git dependency pinned in `plugin/Cargo.toml`.
 
 The plugin build reads this file through

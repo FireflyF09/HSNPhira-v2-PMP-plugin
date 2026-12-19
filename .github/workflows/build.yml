@@ -18,12 +18,12 @@ jobs:
         with:
           repository: HyperSynapseNetwork/Phira-mp-plus
           path: phira-mp-plus
-          ref: v1.0.57
+          ref: v1.0.115
           sparse-checkout: wit
 
       - name: Verify vendored WIT matches pinned SDK tag
         run: |
-          grep -F 'tag = "v1.0.57"' plugin/Cargo.toml
+          grep -F 'tag = "v1.0.115"' plugin/Cargo.toml
           diff -u phira-mp-plus/wit/phira-plugin.wit wit/phira-plugin.wit
 
       - name: Setup Rust
@@ -31,15 +31,20 @@ jobs:
         with:
           target: wasm32-unknown-unknown
 
+      - name: Verify lockfile is committed and up to date
+        run: |
+          test -f Cargo.lock
+          cargo metadata --locked --format-version 1 > /dev/null
+
       - name: Run contract tests
-        run: cargo test -p hsnphira-v2-contract
+        run: cargo test --locked -p hsnphira-v2-contract
 
       - name: Install wasm-tools
         run: cargo install wasm-tools
 
       - name: Build WASM plugin
         run: |
-          cargo build -p hsnphira-v2-pmp-plugin \
+          cargo build --locked -p hsnphira-v2-pmp-plugin \
             --target wasm32-unknown-unknown --release
           wasm-tools component new \
             target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.wasm \
