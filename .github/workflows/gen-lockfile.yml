@@ -1,6 +1,8 @@
 name: Generate Lockfile
 
 on:
+  push:
+    branches: [ chore/toolchain-lockfile-wit-sync ]
   workflow_dispatch:
 
 permissions:
