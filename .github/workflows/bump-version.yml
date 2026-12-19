@@ -17,37 +17,63 @@ permissions:
 jobs:
   bump:
     runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: 计算新版本
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+
+      - name: 基于最新 tag 计算新版本（防重）
         id: version
         run: |
-          FULL_VERSION=$(grep '^version = ' plugin/Cargo.toml | sed 's/.*"\(.*\)"/\1/')
-          MAJOR=$(echo "$FULL_VERSION" | cut -d. -f1)
-          MINOR=$(echo "$FULL_VERSION" | cut -d. -f2)
-
+          set -euo pipefail
+          LATEST_TAG=$(git tag --list 'v*.*.*' --sort=-v:refname | head -1)
+          if [[ -z "$LATEST_TAG" ]]; then
+            echo "no v*.*.* tag found; cannot compute the next version" >&2
+            exit 1
+          fi
+          RAW_VERSION="${LATEST_TAG#v}"
+          MAJOR=$(echo "$RAW_VERSION" | cut -d. -f1)
+          MINOR=$(echo "$RAW_VERSION" | cut -d. -f2)
           if [[ "${{ github.event.inputs.bump }}" == "major" ]]; then
             MAJOR=$((MAJOR + 1))
             MINOR=0
           else
             MINOR=$((MINOR + 1))
           fi
+          VERSION="${MAJOR}.${MINOR}.0"
+          TAG="v${VERSION}"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "tag $TAG already exists; refusing to overwrite a released version" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-          echo "major=$MAJOR" >> $GITHUB_OUTPUT
-          echo "minor=$MINOR" >> $GITHUB_OUTPUT
-
-      - name: 更新 Cargo.toml
+      - name: 更新 Cargo.toml 与 Cargo.lock
         run: |
-          sed -i "s/^version = \".*\"/version = \"${{ steps.version.outputs.major }}.${{ steps.version.outputs.minor }}.0\"/" plugin/Cargo.toml
+          set -euo pipefail
+          sed -i "s/^version = \".*\"/version = \"${{ steps.version.outputs.version }}\"/" plugin/Cargo.toml
+          cargo generate-lockfile
+          grep -q "version = \"${{ steps.version.outputs.version }}\"" plugin/Cargo.toml
+          test -f Cargo.lock
 
       - name: 提交并打标签
         run: |
-          TAG="v${{ steps.version.outputs.major }}.${{ steps.version.outputs.minor }}.0"
+          set -euo pipefail
+          TAG="${{ steps.version.outputs.tag }}"
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add plugin/Cargo.toml
-          git commit -m "chore: bump version to $TAG"
-          git tag -a "$TAG" -m "Version $TAG"
-          git push --follow-tags
+          git add plugin/Cargo.toml Cargo.lock
+          if git diff --cached --quiet; then
+            echo "no version change staged; refusing to tag an unchanged tree" >&2
+            exit 1
+          fi
+          git commit -m "chore: release $TAG"
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin HEAD:main
+          git push origin "refs/tags/$TAG"

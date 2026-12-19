@@ -1,6 +1,6 @@
 [package]
 name = "hsnphira-v2-pmp-plugin"
-version = "0.1.0"
+version = "0.2.68"
 edition = "2021"
 description = "HSNPhira v2 Frontend Web API plugin for Phira-mp+"
 
@@ -8,7 +8,7 @@ description = "HSNPhira v2 Frontend Web API plugin for Phira-mp+"
 crate-type = ["cdylib"]
 
 [dependencies]
-phira-plugin-sdk = { git = "https://github.com/HyperSynapseNetwork/Phira-mp-plus.git", tag = "v1.0.57" }
+phira-plugin-sdk = { git = "https://github.com/HyperSynapseNetwork/Phira-mp-plus.git", tag = "v1.0.115" }
 hsnphira-v2-contract = { path = "../contract" }
 serde_json = "1.0"
 
