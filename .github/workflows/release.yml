@@ -62,11 +62,12 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: 校验 manifest v2 与插件版本
+      - name: 校验 manifest v2、插件版本与发布版本
         run: |
           python3 scripts/embed_manifest.py --validate \
             deploy/hsnphira-v2-pmp-plugin.manifest.json \
-            --cargo-toml plugin/Cargo.toml
+            --cargo-toml plugin/Cargo.toml \
+            --expect-version "${{ steps.version.outputs.version }}"
 
       - name: Checkout pinned Phira-mp+ WIT
         uses: actions/checkout@v4
@@ -134,8 +135,8 @@ jobs:
 
             ### 兼容性
             - Phira-mp+ ≥ 2.2.0：只需 `hsnphira-v2-pmp-plugin.wasm`（优先读取内嵌的 `pmp-manifest`）
-            - Phira-mp+ 2.1.x：同时下载 `hsnphira-v2-pmp-plugin.wasm` 与同级 `hsnphira-v2-pmp-plugin.manifest.json`
-            - 更旧版本若不支持 manifest v2，请升级 Phira-mp+ 到 ≥ 2.2.0
+            - 未支持内嵌 manifest 的版本（Phira-mp+ 2.1.x，以及支持 manifest v2 的 2.0.x / 1.0.116）：同时下载 `hsnphira-v2-pmp-plugin.wasm` 与同级 `hsnphira-v2-pmp-plugin.manifest.json`
+            - Phira-mp+ 1.0.115 及更早不支持 manifest v2，请升级到 ≥ 2.2.0
 
             > 注意：`http` 是敏感能力；从旧版升级时若原授权集合不含 `http`，更新可能进入待审批，需要 `plugin approve` 批准（旧版本继续服务）。
           files: |

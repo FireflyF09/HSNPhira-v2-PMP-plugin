@@ -35,7 +35,7 @@ nginx 反向代理 /api/* → localhost:5000
 # 只需要一个 .wasm 文件（能力声明已内嵌在 manifest v2 中）
 mkdir -p plugins
 cp hsnphira_v2_pmp_plugin.component.wasm plugins/hsnphira-v2-pmp-plugin.wasm
-# 仅 Phira-mp+ 2.1.x 需要；2.2.0+ 已内嵌 manifest，可跳过
+# 仅未支持内嵌 manifest 的 host 需要（如 2.1.x / 2.0.x / 1.0.116）；2.2.0+ 已内嵌 manifest，可跳过
 cp deploy/hsnphira-v2-pmp-plugin.manifest.json plugins/
 # 重启 PMP 即生效
 systemctl restart phira-mp-plus

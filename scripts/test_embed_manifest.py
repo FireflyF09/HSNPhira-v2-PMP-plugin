@@ -400,6 +400,9 @@ class EmbedManifestTests(unittest.TestCase):
             ("long capability", json.dumps(make_manifest(capabilities=["x" * 65])).encode()),
             ("author not string", json.dumps(make_manifest(author=1)).encode()),
             ("description null", json.dumps(make_manifest(description=None)).encode()),
+            ("description lone surrogate", json.dumps(make_manifest(description="bad \ud800")).encode()),
+            ("author lone surrogate", json.dumps(make_manifest(author="\udfff")).encode()),
+            ("name lone surrogate", json.dumps(make_manifest(name="\ud800")).encode()),
             ("entry wrong suffix", json.dumps(make_manifest(entry="plugin.txt")).encode()),
             ("entry with path", json.dumps(make_manifest(entry="dir/plugin.wasm")).encode()),
             ("entry empty", json.dumps(make_manifest(entry="")).encode()),
@@ -455,27 +458,66 @@ class EmbedManifestTests(unittest.TestCase):
 
     # -- entry / Cargo.toml cross-checks --------------------------------
 
-    def test_entry_must_match_wasm_file_name(self):
+    def test_entry_is_schema_validated_but_not_matched_to_target_file_name(self):
+        # The host does not compare an embedded manifest's entry with the
+        # installed wasm file name (only the sibling-manifest fallback does), so
+        # the tooling embeds any schema-valid entry unchanged.
         wasm = self.write_wasm(COMPONENT_HEADER)
+        manifest = self.write_manifest_obj(make_manifest(entry="other-name.wasm"), "entry.json")
+        result = self.run_cli(wasm, manifest)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(read_custom_sections(wasm.read_bytes()), [manifest.read_bytes()])
 
-        mismatch = self.write_manifest_obj(make_manifest(entry="other.wasm"), "mismatch.json")
-        result = self.run_cli(wasm, mismatch)
+        check = self.run_cli("--check", wasm, manifest)
+        self.assertEqual(check.returncode, 0, check.stderr)
+
+        bad = self.write_manifest_obj(make_manifest(entry="not-wasm.txt"), "bad-entry.json")
+        result = self.run_cli(wasm, bad)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("does not match wasm file name", result.stderr)
+        self.assertIn("entry", result.stderr)
+
+    def test_check_treats_optional_null_and_omitted_fields_as_equivalent(self):
+        wasm = self.write_wasm(COMPONENT_HEADER)
+        embedded_manifest = self.write_manifest_obj(
+            make_manifest(entry=None, update=None), "nulls.json"
+        )
+        provided_manifest = self.write_manifest_obj(make_manifest(), "omitted.json")
+        self.assertEqual(self.run_cli(wasm, embedded_manifest).returncode, 0)
+
+        result = self.run_cli("--check", wasm, provided_manifest)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("matching", result.stdout)
+
+    def test_expect_version_matches_release_version(self):
+        wasm = self.write_wasm(COMPONENT_HEADER)
+        manifest = self.write_manifest_obj(make_manifest(version="0.2.68"))
+
+        ok = self.run_cli("--validate", manifest, "--expect-version", "0.2.68")
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+
+        bad = self.run_cli("--validate", manifest, "--expect-version", "0.2.69")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("does not match expected version", bad.stderr)
+
+        bad_embed = self.run_cli(wasm, manifest, "--expect-version", "0.2.69")
+        self.assertNotEqual(bad_embed.returncode, 0)
+        self.assertIn("does not match expected version", bad_embed.stderr)
         self.assertEqual(wasm.read_bytes(), COMPONENT_HEADER)
 
-        matching = self.write_manifest_obj(
-            make_manifest(entry=self.wasm_name), "matching.json"
+        self.assertEqual(
+            self.run_cli(wasm, manifest, "--expect-version", "0.2.68").returncode, 0
         )
-        result = self.run_cli(wasm, matching)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(read_custom_sections(wasm.read_bytes()), [matching.read_bytes()])
+        self.assertEqual(
+            self.run_cli("--check", wasm, manifest, "--expect-version", "0.2.68").returncode,
+            0,
+        )
+        self.assertEqual(
+            self.run_cli("--check", wasm, "--expect-version", "0.2.68").returncode, 0
+        )
 
-        # Renaming the wasm makes the embedded entry stale for --check.
-        renamed = wasm.rename(self.tmp / "renamed.wasm")
-        check = self.run_cli("--check", renamed)
-        self.assertNotEqual(check.returncode, 0)
-        self.assertIn("does not match wasm file name", check.stderr)
+        bad_check = self.run_cli("--check", wasm, "--expect-version", "0.2.69")
+        self.assertNotEqual(bad_check.returncode, 0)
+        self.assertIn("does not match expected version", bad_check.stderr)
 
     def test_cargo_toml_cross_check(self):
         def write_cargo(name: str, version: str) -> Path:

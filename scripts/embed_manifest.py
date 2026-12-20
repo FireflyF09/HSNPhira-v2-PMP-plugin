@@ -22,13 +22,18 @@ Non-``pmp-manifest`` sections are preserved byte-for-byte.
 
 Usage::
 
-    embed_manifest.py WASM MANIFEST [--cargo-toml PATH]
-    embed_manifest.py --check WASM [MANIFEST] [--cargo-toml PATH]
-    embed_manifest.py --validate MANIFEST [--cargo-toml PATH]
+    embed_manifest.py WASM MANIFEST [--cargo-toml PATH] [--expect-version VERSION]
+    embed_manifest.py --check WASM [MANIFEST] [--cargo-toml PATH] [--expect-version VERSION]
+    embed_manifest.py --validate MANIFEST [--cargo-toml PATH] [--expect-version VERSION]
 
 ``--cargo-toml`` cross-checks the manifest ``name``/``version`` against a
 ``Cargo.toml`` ``[package]`` table (used by CI to keep the manifest and the
-plugin crate version in sync).
+plugin crate version in sync).  ``--expect-version`` additionally requires the
+manifest ``version`` to equal a given release version.
+
+Note: the optional ``entry`` field is schema-validated only.  The host does not
+match an embedded manifest's ``entry`` against the wasm file name; a sibling
+``<stem>.manifest.json`` fallback is matched by the host when it is loaded.
 
 Only the Python 3 standard library is required.
 """
@@ -310,6 +315,20 @@ def validate_manifest_object(obj: Any, label: str = "manifest") -> dict[str, Any
     return obj
 
 
+def _reject_unpaired_surrogates(value: Any, path: str) -> None:
+    """Reject lone UTF-16 surrogates, which the host's JSON parser refuses."""
+    if isinstance(value, str):
+        if any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+            raise EmbedError(f"{path} contains an unpaired surrogate code point")
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _reject_unpaired_surrogates(key, f"{path} key")
+            _reject_unpaired_surrogates(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            _reject_unpaired_surrogates(item, f"{path}[{index}]")
+
+
 def parse_manifest_bytes(raw: bytes, label: str = "manifest") -> dict[str, Any]:
     """Parse UTF-8 JSON manifest bytes, rejecting duplicate keys and bad fields."""
     try:
@@ -326,6 +345,7 @@ def parse_manifest_bytes(raw: bytes, label: str = "manifest") -> dict[str, Any]:
         raise EmbedError(f"{label} is not valid JSON: {exc}") from None
     except json.JSONDecodeError as exc:
         raise EmbedError(f"{label} is not valid JSON: {exc}") from None
+    _reject_unpaired_surrogates(obj, label)
     return validate_manifest_object(obj, label=label)
 
 
@@ -374,15 +394,25 @@ def check_manifest_against_cargo(manifest_obj: dict[str, Any], cargo_toml: Path)
         )
 
 
-def _check_entry_matches_wasm(manifest_obj: dict[str, Any], wasm_path: Path) -> None:
-    entry = manifest_obj.get("entry")
-    if entry is None:
+def _check_expected_version(
+    manifest_obj: dict[str, Any], expected_version: Optional[str]
+) -> None:
+    if expected_version is None:
         return
-    actual = wasm_path.name
-    if entry != actual:
+    if manifest_obj["version"] != expected_version:
         raise EmbedError(
-            f"manifest entry '{entry}' does not match wasm file name '{actual}'"
+            f"manifest version '{manifest_obj['version']}' does not match expected version "
+            f"'{expected_version}'"
         )
+
+
+def _comparable_manifest(manifest_obj: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy where optional null fields compare equal to omitted fields."""
+    comparable = dict(manifest_obj)
+    for key in ("entry", "update"):
+        if comparable.get(key) is None:
+            comparable.pop(key, None)
+    return comparable
 
 
 # ---------------------------------------------------------------------------
@@ -511,7 +541,10 @@ def _scan_manifest_sections(data: bytes) -> tuple[list[Section], list[Section]]:
 
 
 def embed_manifest(
-    wasm_path: Path, manifest_path: Path, cargo_toml: Optional[Path] = None
+    wasm_path: Path,
+    manifest_path: Path,
+    cargo_toml: Optional[Path] = None,
+    expect_version: Optional[str] = None,
 ) -> tuple[bytes, str, int]:
     """Return ``(result_bytes, action, original_size)`` for embedding a manifest.
 
@@ -523,8 +556,8 @@ def embed_manifest(
     )
     if cargo_toml is not None:
         check_manifest_against_cargo(manifest_obj, cargo_toml)
+    _check_expected_version(manifest_obj, expect_version)
     wasm_data = _read_bytes(wasm_path, "wasm")
-    _check_entry_matches_wasm(manifest_obj, wasm_path)
 
     sections, matches = _scan_manifest_sections(wasm_data)
     if len(matches) == 1:
@@ -558,6 +591,7 @@ def check_embedded_manifest(
     wasm_path: Path,
     manifest_path: Optional[Path] = None,
     cargo_toml: Optional[Path] = None,
+    expect_version: Optional[str] = None,
 ) -> tuple[dict[str, Any], bytes]:
     """Verify that ``wasm_path`` embeds a valid ``pmp-manifest`` section."""
     wasm_data = _read_bytes(wasm_path, "wasm")
@@ -577,15 +611,13 @@ def check_embedded_manifest(
         embedded_raw,
         label=f"embedded '{MANIFEST_SECTION_NAME}' in '{wasm_path}'",
     )
-    _check_entry_matches_wasm(embedded, wasm_path)
 
     if manifest_path is not None:
         manifest_raw = _read_bytes(manifest_path, "manifest")
         manifest_obj = parse_manifest_bytes(
             manifest_raw, label=f"manifest '{manifest_path}'"
         )
-        _check_entry_matches_wasm(manifest_obj, wasm_path)
-        if embedded != manifest_obj:
+        if _comparable_manifest(embedded) != _comparable_manifest(manifest_obj):
             raise EmbedError(
                 f"embedded '{MANIFEST_SECTION_NAME}' in '{wasm_path}' does not match "
                 f"manifest '{manifest_path}'"
@@ -593,6 +625,7 @@ def check_embedded_manifest(
 
     if cargo_toml is not None:
         check_manifest_against_cargo(embedded, cargo_toml)
+    _check_expected_version(embedded, expect_version)
 
     return embedded, embedded_raw
 
@@ -606,9 +639,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="embed_manifest.py",
         usage=(
-            "%(prog)s [--cargo-toml PATH] WASM MANIFEST\n"
-            "       %(prog)s --check [--cargo-toml PATH] WASM [MANIFEST]\n"
-            "       %(prog)s --validate MANIFEST [--cargo-toml PATH]"
+            "%(prog)s [--cargo-toml PATH] [--expect-version VERSION] WASM MANIFEST\n"
+            "       %(prog)s --check [--cargo-toml PATH] [--expect-version VERSION] WASM [MANIFEST]\n"
+            "       %(prog)s --validate MANIFEST [--cargo-toml PATH] [--expect-version VERSION]"
         ),
         description=(
             "Embed a plugin manifest v2 JSON document into a WASM binary as the "
@@ -631,6 +664,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--cargo-toml",
         metavar="PATH",
         help="cross-check manifest name/version against a Cargo.toml [package] table",
+    )
+    parser.add_argument(
+        "--expect-version",
+        metavar="VERSION",
+        help="require the manifest version to equal VERSION (e.g. the release version)",
     )
     parser.add_argument(
         "wasm",
@@ -671,6 +709,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
             if args.cargo_toml is not None:
                 check_manifest_against_cargo(manifest_obj, Path(args.cargo_toml))
+            _check_expected_version(manifest_obj, args.expect_version)
             print(
                 f"OK: manifest '{manifest_path}' is valid "
                 f"(name={manifest_obj['name']}, version={manifest_obj['version']}, "
@@ -685,7 +724,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         if args.check:
             manifest_path = Path(args.manifest) if args.manifest is not None else None
-            embedded, raw = check_embedded_manifest(wasm_path, manifest_path, cargo_path)
+            embedded, raw = check_embedded_manifest(
+                wasm_path, manifest_path, cargo_path, args.expect_version
+            )
             if manifest_path is not None:
                 print(
                     f"OK: '{wasm_path}' embeds '{MANIFEST_SECTION_NAME}' matching "
@@ -703,7 +744,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.manifest is None:
             parser.error("MANIFEST path is required when embedding (or use --check/--validate)")
         manifest_path = Path(args.manifest)
-        result, action, original_size = embed_manifest(wasm_path, manifest_path, cargo_path)
+        result, action, original_size = embed_manifest(
+            wasm_path, manifest_path, cargo_path, args.expect_version
+        )
         if action == "unchanged":
             print(
                 f"OK: '{MANIFEST_SECTION_NAME}' already up to date in '{wasm_path}' "
