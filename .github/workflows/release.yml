@@ -62,6 +62,12 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: 校验 manifest v2 与插件版本
+        run: |
+          python3 scripts/embed_manifest.py --validate \
+            deploy/hsnphira-v2-pmp-plugin.manifest.json \
+            --cargo-toml plugin/Cargo.toml
+
       - name: Checkout pinned Phira-mp+ WIT
         uses: actions/checkout@v4
         with:
@@ -97,6 +103,18 @@ jobs:
              target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.wasm
           echo "构建完成: $(ls -lh target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.wasm | awk '{print $5}')"
 
+      - name: 内嵌 manifest v2 到 WASM
+        run: |
+          python3 scripts/embed_manifest.py \
+            target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.wasm \
+            deploy/hsnphira-v2-pmp-plugin.manifest.json \
+            --cargo-toml plugin/Cargo.toml
+          python3 scripts/embed_manifest.py --check \
+            target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.wasm \
+            deploy/hsnphira-v2-pmp-plugin.manifest.json \
+            --cargo-toml plugin/Cargo.toml
+          echo "内嵌后: $(ls -lh target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.wasm | awk '{print $5}')"
+
       - name: 创建 Release
         uses: softprops/action-gh-release@v2
         with:
@@ -110,9 +128,17 @@ jobs:
             ${{ github.event.inputs.description }}
 
             ### WASM 下载
-            - `hsnphira-v2-pmp-plugin.wasm` — 复制到 `plugins/hsnphira-v2-pmp-plugin.wasm`
-            - `hsnphira-v2-pmp-plugin.capabilities.json` — 同一目录，声明 `state.read` + `http` 能力
+            - `hsnphira-v2-pmp-plugin.wasm` — 已内嵌 manifest v2（`pmp-manifest` custom section），复制到 `plugins/hsnphira-v2-pmp-plugin.wasm`
+            - `hsnphira-v2-pmp-plugin.manifest.json` — 兼容回退：与 `.wasm` 放在同一目录（同文件名基）；未支持内嵌 manifest 的旧 host 会读取它
+            - 不再提供 `hsnphira-v2-pmp-plugin.capabilities.json`；能力声明（`state.read`、`http`）已内联在 manifest v2 中
+
+            ### 兼容性
+            - Phira-mp+ ≥ 2.2.0：只需 `hsnphira-v2-pmp-plugin.wasm`（优先读取内嵌的 `pmp-manifest`）
+            - Phira-mp+ 2.1.x：同时下载 `hsnphira-v2-pmp-plugin.wasm` 与同级 `hsnphira-v2-pmp-plugin.manifest.json`
+            - 更旧版本若不支持 manifest v2，请升级 Phira-mp+ 到 ≥ 2.2.0
+
+            > 注意：`http` 是敏感能力；从旧版升级时若原授权集合不含 `http`，更新可能进入待审批，需要 `plugin approve` 批准（旧版本继续服务）。
           files: |
             target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.wasm
-            deploy/hsnphira-v2-pmp-plugin.capabilities.json
+            deploy/hsnphira-v2-pmp-plugin.manifest.json
           prerelease: false

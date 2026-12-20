@@ -32,14 +32,17 @@ nginx 反向代理 /api/* → localhost:5000
 
 **之后（PMP 插件）：**
 ```bash
-# 只需要一个 .wasm 文件
+# 只需要一个 .wasm 文件（能力声明已内嵌在 manifest v2 中）
 mkdir -p plugins
 cp hsnphira_v2_pmp_plugin.component.wasm plugins/hsnphira-v2-pmp-plugin.wasm
-cp deploy/hsnphira-v2-pmp-plugin.capabilities.json plugins/
+# 仅 Phira-mp+ 2.1.x 需要；2.2.0+ 已内嵌 manifest，可跳过
+cp deploy/hsnphira-v2-pmp-plugin.manifest.json plugins/
 # 重启 PMP 即生效
 systemctl restart phira-mp-plus
 # PMP 自动管理 /api/* 路由
 ```
+
+> `hsnphira_v2_pmp_plugin.component.wasm` 需按下方「构建指引」内嵌 manifest v2 后再复制。能力声明（`state.read`、`http`）内联在 [`deploy/hsnphira-v2-pmp-plugin.manifest.json`](../deploy/hsnphira-v2-pmp-plugin.manifest.json) 中；旧的 `capabilities.json` sidecar 已移除，不再需要单独复制。
 
 ### 2. API 端点变化
 
@@ -170,7 +173,17 @@ cargo install wasm-tools
 cargo build -p hsnphira-v2-pmp-plugin --target wasm32-unknown-unknown --release
 wasm-tools component new \
   target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.wasm \
-  -o target/wasm32-unknown-unknown/release/hsnphira-v2-pmp-plugin.component.wasm
+  -o target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm
+
+# 3. 将 manifest v2 内嵌为 wasm 顶层的 pmp-manifest custom section
+#    （发布工作流同样执行此步骤；仅需 Python 3 标准库）
+python3 scripts/embed_manifest.py \
+  target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm \
+  deploy/hsnphira-v2-pmp-plugin.manifest.json \
+  --cargo-toml plugin/Cargo.toml
+python3 scripts/embed_manifest.py --check \
+  target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm \
+  deploy/hsnphira-v2-pmp-plugin.manifest.json
 ```
 
 ## 常见问题

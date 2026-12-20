@@ -36,6 +36,13 @@ jobs:
           test -f Cargo.lock
           cargo metadata --locked --format-version 1 > /dev/null
 
+      - name: Validate manifest and run embedding self-tests
+        run: |
+          python3 scripts/test_embed_manifest.py
+          python3 scripts/embed_manifest.py --validate \
+            deploy/hsnphira-v2-pmp-plugin.manifest.json \
+            --cargo-toml plugin/Cargo.toml
+
       - name: Run contract tests
         run: cargo test --locked -p hsnphira-v2-contract
 
@@ -49,6 +56,17 @@ jobs:
           wasm-tools component new \
             target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.wasm \
             -o target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm
+
+      - name: Embed and verify manifest in WASM
+        run: |
+          python3 scripts/embed_manifest.py \
+            target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm \
+            deploy/hsnphira-v2-pmp-plugin.manifest.json \
+            --cargo-toml plugin/Cargo.toml
+          python3 scripts/embed_manifest.py --check \
+            target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm \
+            deploy/hsnphira-v2-pmp-plugin.manifest.json \
+            --cargo-toml plugin/Cargo.toml
 
       - name: Upload WASM artifact
         uses: actions/upload-artifact@v4
