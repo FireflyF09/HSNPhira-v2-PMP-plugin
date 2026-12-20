@@ -43,6 +43,9 @@ jobs:
             deploy/hsnphira-v2-pmp-plugin.manifest.json \
             --cargo-toml plugin/Cargo.toml
 
+      - name: Check documentation facts
+        run: python3 scripts/check-docs.py --self-test
+
       - name: Run contract tests
         run: cargo test --locked -p hsnphira-v2-contract
 
