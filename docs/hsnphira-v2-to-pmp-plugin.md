@@ -14,7 +14,7 @@ HSNPhira V2 是一个独立的 Python Flask 后端，为 HSNPhira 前端提供 W
 | 依赖 | Python 3 + Flask + SQLite | 无额外依赖（PMP 提供运行环境） |
 | 部署 | 单独启动/停止 | 复制 .wasm 到 plugins/ 目录即可 |
 | HTTP 路由 | 通过 Flask 路由 | 通过 `http.register_route` 注册 |
-| 鉴权 | 独立的 token/API key | 使用 PMP 的 Shared Key 鉴权（HSN_SECRET_KEY） |
+| 鉴权 | 独立的 token/API key | 插件 HTTP/SSE 端点不使用旧 API token；访问控制由反向代理/网络层负责（详见第 5 节） |
 | SSE 事件 | Flask SSE 端点 | PMP SSE Hub + 插件 `sse:translate` 回调 |
 | 数据存储 | SQLite（phira_stats.db） | PostgreSQL（由 PMP 统一管理） |
 
@@ -31,18 +31,20 @@ nginx 反向代理 /api/* → localhost:5000
 ```
 
 **之后（PMP 插件）：**
+
+当前 Release `v0.2.68` 的发布资产是 `.wasm` + `.capabilities.json`（旧 sidecar）；把两个文件放到 PMP 的 `plugins_dir`（systemd 标准安装：`/var/lib/pmpd/plugins`；用户级安装：`~/.local/share/pmpd/plugins`；以 `server_config.yml` 的 `plugins_dir` 为准），然后重启 `pmpd`：
+
 ```bash
-# 只需要一个 .wasm 文件（能力声明已内嵌在 manifest v2 中）
-mkdir -p plugins
-cp hsnphira_v2_pmp_plugin.component.wasm plugins/hsnphira-v2-pmp-plugin.wasm
-# 仅未支持内嵌 manifest 的 host 需要（如 2.1.x / 2.0.x / 1.0.116）；2.2.0+ 已内嵌 manifest，可跳过
-cp deploy/hsnphira-v2-pmp-plugin.manifest.json plugins/
-# 重启 PMP 即生效
-systemctl restart phira-mp-plus
-# PMP 自动管理 /api/* 路由
+sudo mkdir -p /var/lib/pmpd/plugins
+# 从 GitHub Releases 下载 v0.2.68 的 .wasm 与 .capabilities.json 到该目录（文件名保持同一 stem：hsnphira-v2-pmp-plugin.*）
+sudo systemctl restart pmpd
+pmp exec "plugin list"
+pmp exec "plugin info hsnphira-v2-pmp-plugin"
 ```
 
-> `hsnphira_v2_pmp_plugin.component.wasm` 需按下方「构建指引」内嵌 manifest v2 后再复制。能力声明（`state.read`、`http`）内联在 [`deploy/hsnphira-v2-pmp-plugin.manifest.json`](../deploy/hsnphira-v2-pmp-plugin.manifest.json) 中；旧的 `capabilities.json` sidecar 已移除，不再需要单独复制。
+下一版本（`main` 已实现 manifest v2 内嵌，待 Release）起只需 `.wasm`；不支持内嵌 manifest 的旧 host（PMP 2.1.x / 2.0.x / 1.0.116）额外放同级 `.manifest.json`；PMP 1.0.115 及更早不支持 manifest v2，请升级。当前 Release 的资产与源码构建差异见 [README](../README.md) 的「发行版与部署」。
+
+> 从 `main` 源码构建时，按下文「构建指引」用 `scripts/embed_manifest.py` 把 [`deploy/hsnphira-v2-pmp-plugin.manifest.json`](../deploy/hsnphira-v2-pmp-plugin.manifest.json) 内嵌进 `.wasm` 后再复制；`v0.2.68` 的发布资产尚未内嵌 manifest，需要保留 `.capabilities.json` sidecar。
 
 ### 2. API 端点变化
 
@@ -89,31 +91,18 @@ PMP 的原始房间事件使用 snake_case 名称和 `room` / `user` / `data` / 
 
 ### 4. 访客统计（visited count）
 
-HSNPhira V2 在 SQLite 中维护独立访客计数。PMP 由 `mp_users` 表统一管理（每次用户连接自动记录），通过 `SELECT COUNT(*) FROM mp_users` 查询累计独立访客数。
+HSNPhira V2 在 SQLite 中维护独立访客计数。PMP 由 PostgreSQL 统一管理：唯一访客数来自 `mp_users`，累计访问人次来自 `mp_user_visits`（每次连接自动记录）：
 
-**数据迁移（从 SQLite 到 PostgreSQL）：**
+- `/api/auth/visited/count` → `{"visited_count": 1234}`（唯一访客，`COUNT(*) FROM mp_users`，host API `auth.unique_visitor_count`）
+- `/api/auth/visitor/count` → `{"visitor_count": 5678}`（总访问人次，`COUNT(*) FROM mp_user_visits`，host API `auth.total_visit_count`）
+- `/api/auth/visit/total` → `{"total_visits": 5678}`（同 `visitor/count`）
 
-```bash
-# visited_count = SELECT COUNT(*) FROM mp_users，由 PMP 自动维护
-# 首次部署后从 0 开始，用户连接时自动写入 mp_users
-# 如需迁移旧数据，直接 INSERT 到 mp_users 表：
-sqlite3 phira_stats.db "
-  SELECT DISTINCT user_id, 'migrated', 'zh-CN', '', 0, 0, 0, 0
-  FROM user_playtime
-" | psql -d phira_mp_plus -c "
-  CREATE TEMP TABLE tmp_users (user_id INT, name TEXT, lang TEXT, ip TEXT, first BIGINT, last BIGINT, conn BIGINT, updated BIGINT);
-  \copy tmp_users FROM STDIN WITH CSV;
-  INSERT INTO mp_users (user_id, name, language, ip, first_seen_at, last_seen_at, last_connected_at, updated_at)
-  SELECT user_id, name, lang, ip, first, last, conn, updated FROM tmp_users
-  ON CONFLICT (user_id) DO NOTHING;
-"
-```
+**数据迁移**：用户/游玩时长的完整导入步骤（含 `mp_users` 当前列与 `playtime` 表）见 [hsnphira-v2-migration.md](hsnphira-v2-migration.md)。要点：
 
-访问端点返回 JSON（错误时带 `http_status`，由宿主映射为真实状态码）：
-
-- `/api/auth/visited/count` → `{"visited_count": 1234}`（唯一访客，`mp_users` 行数）
-- `/api/auth/visitor/count` → `{"visitor_count": 5678}`（总访问人次，`mp_user_visits` 行数）
-- `/api/auth/visit/total` → `{"total_visits": 5678}`
+- 旧 `user_playtime` 的时长应导入 PMP 的 **`playtime` 表**（`user_id, total_secs`），不是旧教程里的 `user_playtime` 表。
+- 旧 `users` 导入 `mp_users` 时必填 `first_seen_at`/`last_seen_at`/`updated_at`（Unix 毫秒）；`name` 不能为空。
+- 访问人次没有逐会话旧账本时无法精确回填，建议从新版本开始累计，不要伪造 `mp_user_visits` 行。
+- 历史 SQLite 中的房间/轮次明细不应按旧 CSV→JSON 片段导入；PMP 2.x 使用 `mp_rounds`/`mp_round_results` 等表，详见迁移文档第 4 节。
 
 ### 4.1 跨域（CORS）
 
@@ -127,22 +116,9 @@ cors_allow_origins: ["https://your-frontend.example"]
 
 ## 5. 鉴权变化
 
-HSNPhira V2 使用独立的 API token 鉴权。PMP 插件使用 PMP 的 Shared Key 鉴权机制：
-
-```bash
-# 在 PMP 配置中设置共享密钥
-# 该密钥会与 "room_monitor" 组合生成鉴权令牌
-export HSN_SECRET_KEY="your-secret-key"
-```
-
-前端连接 SSE 时通过 `RoomMonitorAuthenticate` 命令验证：
-
-```json
-{
-  "command": "RoomMonitorAuthenticate",
-  "key": "room_monitor:..."  // 由 HSN_SECRET_KEY 派生
-}
-```
+- **插件的 HTTP/SSE 端点**（`/api/*`、`/api/rooms/listen`）由 PMP 的插件 HTTP/SSE 机制暴露，插件代码本身不校验旧 HSNPhira 的 API token，也不使用 `RoomMonitorAuthenticate`。需要访问控制时请在反向代理/防火墙层限制（PMP 的 `http_port` 默认是内部端口，不应直接暴露公网）。
+- **`RoomMonitorAuthenticate` 是 PMP 的游戏协议（二进制）命令，供房间监视器客户端使用，不是前端 SSE 的鉴权方式**。它的 `key` 是由 `HSN_SECRET_KEY` 派生的 `room_monitor` 共享密钥（`phira-mp-common::generate_secret_key("room_monitor", 64)`，类型为 `Vec<u8>`），不是明文 `"room_monitor:..."` 字符串。插件与 HSNPhira 前端都不需要发送该命令；如果你另有房间监视器接入 PMP，请参考 PMP 的协议/密钥派生实现。
+- 旧 HSNPhira V2 的独立 API token / `HSN_SECRET_KEY` 校验逻辑不再由本插件承接；从旧后端迁移到插件后，前端只需把 SSE 端点改为 `/api/rooms/listen`（见下节）。
 
 ### 6. 前端适配
 
@@ -192,18 +168,17 @@ python3 scripts/embed_manifest.py --check \
 
 如果前端收到空的 SSE 事件（`event:\ndata: {}`），说明插件版本与服务器不匹配。请确保：
 
-1. 插件 WASM 已更新到最新版本
-2. 服务器 PMP 版本 ≥ 0.5.1650
+1. 插件 WASM 已更新到当前 Release 的版本（且 `.wasm` 与所需的 `.capabilities.json` / `.manifest.json` 同名基）
+2. 服务器 PMP 版本满足兼容性要求：≥ 1.0.116（支持 manifest v2；推荐当前稳定版 2.2.x）；1.0.115 及更早不支持 manifest v2
 
 旧版插件直接透传服务端的 snake_case 事件名。当前版本在 `sse:translate` 中映射为 `RoomCreate` / `RoomModify` / `RoomJoin` / `RoomLeave` / `RoundComplete`，并统一使用 `room_id` / `user_id` 字段。如果前端仍收到 snake_case 事件，说明加载的是旧版 `.wasm`。
 
-### 鉴权失败
+### SSE / API 访问失败
 
-PMP 的 RoomMonitorAuthenticate 使用基于 HSN_SECRET_KEY 的共享密钥。确保：
-
-1. 服务器配置了 `HSN_SECRET_KEY` 环境变量
-2. 前端使用正确的密钥生成鉴权令牌
+1. 先确认插件已加载：`pmp exec "plugin list"`，并查看 `pmpd` 日志中的插件加载/能力错误。
+2. 确认前端访问的是 PMP 的 HTTP 端口（默认 `12347`，经反向代理）且与前端同源，或已在 `server_config.yml` 配置 `cors_allow_origins`。
+3. 插件端点不使用旧 HSNPhira 的 API token，也不需要 `RoomMonitorAuthenticate`；若通过公网访问，请在反向代理层加访问控制（不要直接暴露 `http_port`）。
 
 ### 数据不兼容
 
-HSNPhira V2 的 SQLite 数据（如游玩时间排行）不会自动迁移到 PMP 的 PostgreSQL。参考 [hsnphira-v2-migration.md](hsnphira-v2-migration.md) 进行数据迁移。
+HSNPhira V2 的 SQLite 数据（用户、游玩时间排行等）不会自动迁移到 PMP 的 PostgreSQL。参考 [hsnphira-v2-migration.md](hsnphira-v2-migration.md) 进行数据迁移（注意 `playtime` 表与 `mp_users` 当前列，不要照搬旧版 SQL）。
