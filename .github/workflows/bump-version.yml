@@ -54,12 +54,31 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: 更新 Cargo.toml 与 Cargo.lock
+      - name: 更新 Cargo.toml、Cargo.lock 与 manifest 版本
         run: |
           set -euo pipefail
-          sed -i "s/^version = \".*\"/version = \"${{ steps.version.outputs.version }}\"/" plugin/Cargo.toml
+          VERSION="${{ steps.version.outputs.version }}"
+          sed -i "s/^version = \".*\"/version = \"$VERSION\"/" plugin/Cargo.toml
           cargo generate-lockfile
-          grep -q "version = \"${{ steps.version.outputs.version }}\"" plugin/Cargo.toml
+          grep -q "version = \"$VERSION\"" plugin/Cargo.toml
+          python3 - "$VERSION" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          manifest_path = pathlib.Path("deploy/hsnphira-v2-pmp-plugin.manifest.json")
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          if manifest.get("name") != "hsnphira-v2-pmp-plugin" or manifest.get("schema_version") != 2:
+              raise SystemExit("unexpected manifest identity; refusing to bump")
+          manifest["version"] = sys.argv[1]
+          manifest_path.write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          python3 scripts/embed_manifest.py --validate \
+            deploy/hsnphira-v2-pmp-plugin.manifest.json \
+            --cargo-toml plugin/Cargo.toml
           test -f Cargo.lock
 
       - name: 提交并打标签
@@ -68,7 +87,7 @@ jobs:
           TAG="${{ steps.version.outputs.tag }}"
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add plugin/Cargo.toml Cargo.lock
+          git add plugin/Cargo.toml Cargo.lock deploy/hsnphira-v2-pmp-plugin.manifest.json
           if git diff --cached --quiet; then
             echo "no version change staged; refusing to tag an unchanged tree" >&2
             exit 1

@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "name": "hsnphira-v2-pmp-plugin",
+  "version": "0.2.68",
+  "api_version": 3,
+  "author": "FireflyF09",
+  "description": "HSNPhira v2 前端 Web API 插件",
+  "capabilities": [
+    "state.read",
+    "http"
+  ]
+}

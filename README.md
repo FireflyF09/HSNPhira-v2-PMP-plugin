@@ -13,27 +13,46 @@ HSNPhira v2 前端所需的 Web API 端点，以 WASM 插件形式运行在 Phir
 
 ## 快速部署（下载发行版 .wasm）
 
-无需本地编译，直接从 GitHub Releases 下载预构建的 WASM 插件文件：
+无需本地编译，直接从 GitHub Releases 下载预构建的 WASM 插件文件。
+
+插件的能力声明（manifest v2：`state.read` + `http`）已内嵌在 `.wasm` 顶层的 `pmp-manifest` custom section 中：
+
+- **Phira-mp+ ≥ 2.2.0**：只需下载 `.wasm`。
+- **未支持内嵌 manifest 的版本**（Phira-mp+ 2.1.x，以及支持 manifest v2 的 2.0.x / 1.0.116）：额外下载同名的 `hsnphira-v2-pmp-plugin.manifest.json` 放在 `.wasm` 同级目录（同文件名基）作为回退；这些 host 不支持内嵌 manifest，会读取该文件。
+- **Phira-mp+ 1.0.115 及更早**：不支持 manifest v2，请升级到 ≥ 2.2.0。
+- 旧的 `hsnphira-v2-pmp-plugin.capabilities.json` sidecar 已移除，不再需要下载。
 
 ```bash
 # 1. 创建插件目录
 mkdir -p /path/to/phira-mp-plus/plugins
 
-# 2. 下载最新 Release 的 .wasm 与能力声明（必须放在同一目录、同一文件名基）
+# 2. 下载最新 Release 的 .wasm（已内嵌 manifest v2）
 wget -O /path/to/phira-mp-plus/plugins/hsnphira-v2-pmp-plugin.wasm \
   https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin/releases/latest/download/hsnphira-v2-pmp-plugin.wasm
-wget -O /path/to/phira-mp-plus/plugins/hsnphira-v2-pmp-plugin.capabilities.json \
-  https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin/releases/latest/download/hsnphira-v2-pmp-plugin.capabilities.json
 
-# 3. 重启服务器
+# 3. 兼容未支持内嵌 manifest 的 host（2.1.x / 2.0.x / 1.0.116）：同目录再放一份 manifest 作为回退（2.2.0+ 可跳过）
+wget -O /path/to/phira-mp-plus/plugins/hsnphira-v2-pmp-plugin.manifest.json \
+  https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin/releases/latest/download/hsnphira-v2-pmp-plugin.manifest.json
+
+# 4. 重启服务器
 systemctl restart phira-mp-plus
 
-# 4. 验证
+# 5. 验证
 plugin list                    # 检查 hsnphira-v2-pmp-plugin 已加载
 curl http://localhost:12347/api/rooms/info
 ```
 
-> 发行版 .wasm 文件来自 GitHub Releases → 选择最新版本 → Assets 下载。
+> 发行版 .wasm 与 manifest 文件来自 GitHub Releases → 选择最新版本 → Assets 下载。Phira-mp+ 1.0.115 及更早不支持 manifest v2，请升级到 ≥ 2.2.0。
+
+## 能力声明（manifest v2）
+
+插件能力统一声明在 [`deploy/hsnphira-v2-pmp-plugin.manifest.json`](deploy/hsnphira-v2-pmp-plugin.manifest.json)（manifest v2，与 Phira-mp+ 的 `<stem>.manifest.json` 同格式）：
+
+- `schema_version` 为 `2`，`name` 为稳定插件 ID `hsnphira-v2-pmp-plugin`，`version` 与 `plugin/Cargo.toml` 保持一致（`Bump Version` 工作流会同步更新两处），`api_version` 为 `3`。
+- 当前声明能力：`state.read`、`http`（`http` 为敏感能力，必须显式声明）。
+- 发布与本地构建时由 [`scripts/embed_manifest.py`](scripts/embed_manifest.py) 把同一份 JSON 作为 WASM 顶层 custom section `pmp-manifest` 内嵌进 `.wasm`：幂等（相同 manifest 不重复追加），已存在不同/重复 section 时会清理并替换为唯一一份；`--check` 校验已嵌入内容，`--validate` 可单独校验 manifest 与 `Cargo.toml` 版本一致，`--expect-version` 用于 release 工作流校验 manifest 版本等于发布版本。脚本仅依赖 Python 3 标准库，并带有伪造 WASM 字节的自测 [`scripts/test_embed_manifest.py`](scripts/test_embed_manifest.py)。
+- host 能力声明读取顺序：内嵌 `pmp-manifest` → 同级 `<stem>.manifest.json` → 旧 `<stem>.capabilities.json` → 默认授予。
+- 旧 `capabilities.json` sidecar 已从本仓库移除，不再作为发布资产；产品侧的旧 sidecar 兼容回退仅在 host 没有找到内嵌 manifest 或同级 manifest 时读取已有旧文件。
 
 ## 从源码构建
 
@@ -77,7 +96,7 @@ Cargo 会按 `plugin/Cargo.toml` 中固定的 tag（`v1.0.115`）自动获取 `p
 cargo install wasm-tools
 ```
 
-### 4. 编译（在仓库根目录执行）
+### 4. 编译并内嵌 manifest（在仓库根目录执行）
 
 ```bash
 rustup target add wasm32-unknown-unknown
@@ -85,9 +104,18 @@ cargo build -p hsnphira-v2-pmp-plugin --target wasm32-unknown-unknown --release
 wasm-tools component new \
   target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.wasm \
   -o target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm
+
+# 将 manifest v2 作为 pmp-manifest custom section 内嵌进 wasm（仅需 Python 3 标准库）
+python3 scripts/embed_manifest.py \
+  target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm \
+  deploy/hsnphira-v2-pmp-plugin.manifest.json \
+  --cargo-toml plugin/Cargo.toml
+python3 scripts/embed_manifest.py --check \
+  target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm \
+  deploy/hsnphira-v2-pmp-plugin.manifest.json
 ```
 
-产物：`target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm`（工作区共享根目录 `target/`）
+产物：`target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm`（工作区共享根目录 `target/`，已内嵌 manifest v2）。`--cargo-toml` 会校验 manifest 的 `name`/`version` 与 `plugin/Cargo.toml` 一致；手动修改版本时请同时更新 `deploy/hsnphira-v2-pmp-plugin.manifest.json`。
 
 契约映射单测不依赖 WASM 运行时：
 
@@ -115,18 +143,24 @@ cargo clean
 ### 1. 从 Release 下载（推荐）
 
 ```bash
+# 已内嵌 manifest v2，Phira-mp+ ≥ 2.2.0 只需这一个文件
 wget -O /path/to/phira-mp-plus/plugins/hsnphira-v2-pmp-plugin.wasm \
   https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin/releases/latest/download/hsnphira-v2-pmp-plugin.wasm
-wget -O /path/to/phira-mp-plus/plugins/hsnphira-v2-pmp-plugin.capabilities.json \
-  https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin/releases/latest/download/hsnphira-v2-pmp-plugin.capabilities.json
+
+# 兼容未支持内嵌 manifest 的 host（2.1.x / 2.0.x / 1.0.116）：同目录放一份同级 manifest 作为回退（2.2.0+ 可跳过）
+wget -O /path/to/phira-mp-plus/plugins/hsnphira-v2-pmp-plugin.manifest.json \
+  https://github.com/FireflyF09/HSNPhira-v2-PMP-plugin/releases/latest/download/hsnphira-v2-pmp-plugin.manifest.json
 ```
 
 ### 2. 或从本地构建复制
 
 ```bash
+# 按上文「构建」步骤编译后，组件产物已内嵌 manifest v2
 cp target/wasm32-unknown-unknown/release/hsnphira_v2_pmp_plugin.component.wasm \
    /path/to/phira-mp-plus/plugins/hsnphira-v2-pmp-plugin.wasm
-cp deploy/hsnphira-v2-pmp-plugin.capabilities.json \
+
+# 仅未支持内嵌 manifest 的 host 需要（2.1.x / 2.0.x / 1.0.116）；2.2.0+ 已内嵌，可跳过
+cp deploy/hsnphira-v2-pmp-plugin.manifest.json \
    /path/to/phira-mp-plus/plugins/
 ```
 
